@@ -72,7 +72,8 @@ jobs:
         run: |
           flutter build apk --release \
             --dart-define=SUPABASE_URL="${{ secrets.SUPABASE_URL }}" \
-            --dart-define=SUPABASE_ANON_KEY="${{ secrets.SUPABASE_ANON_KEY }}"
+            --dart-define=SUPABASE_ANON_KEY="${{ secrets.SUPABASE_ANON_KEY }}" \
+            --dart-define=UPDATE_REPO="${{ github.repository }}"
 
       # Always available from the Actions run page, even without a tag.
       - name: Upload APK artifact

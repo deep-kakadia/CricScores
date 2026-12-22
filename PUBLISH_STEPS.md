@@ -19,7 +19,7 @@ files, no secrets. These are the parts that need your GitHub account.
 ## 2. Push
 
 ```powershell
-git remote add origin https://github.com/YOURNAME/cricscores.git
+git remote add origin https://github.com/deep-kakadia/CricScores.git
 ```
 
 ```powershell
@@ -67,26 +67,16 @@ under the **Actions** tab.
 Your shareable link is then:
 
 ```
-https://github.com/YOURNAME/cricscores/releases/latest
+https://github.com/deep-kakadia/CricScores/releases/latest
 ```
 
-## 5. Turn on in-app update checking
+## 5. In-app update checking
 
-Once the repo exists, add your repository to `dart_defines.json`:
+Already wired. The workflow passes `UPDATE_REPO` using GitHub's own
+`github.repository` value, so no extra secret is needed and it cannot drift if
+the repo is ever renamed.
 
-```json
-{
-  "SUPABASE_URL": "...",
-  "SUPABASE_ANON_KEY": "...",
-  "UPDATE_REPO": "YOURNAME/cricscores"
-}
-```
-
-Add `UPDATE_REPO` as a repository secret too, and tell me — I need to add it to
-the workflow's build command, which currently only passes the Supabase values.
-
-After that, Settings → Check for updates inside the app reads your Releases
-page and offers the new APK whenever you publish one.
+Local builds use `UPDATE_REPO` from `dart_defines.json`.
 
 ---
 
