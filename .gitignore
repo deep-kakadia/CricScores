@@ -59,3 +59,6 @@ KEYSTORE_PASSWORD.txt
 **/build/
 android/.gradle/
 android/.cxx/
+
+# Keystore material - never commit
+keystore_base64.txt
