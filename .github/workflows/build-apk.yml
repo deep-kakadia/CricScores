@@ -11,6 +11,12 @@ on:
     branches: [main, master]
   workflow_dispatch: # lets you run it by hand from the Actions tab
 
+# GITHUB_TOKEN is read-only by default on new repositories, so creating a
+# Release is denied unless this is granted explicitly. Everything else in the
+# build works without it, which is why the failure only showed up on a tag.
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
