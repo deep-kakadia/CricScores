@@ -1,0 +1,13 @@
+# Copy to android/key.properties and fill in. NEVER commit key.properties.
+#
+# Create the keystore once (keep the .jks file and these passwords forever —
+# lose them and you can never ship an update to anyone who installed the app):
+#
+#   keytool -genkey -v -keystore cricscores-release.jks \
+#     -keyalg RSA -keysize 2048 -validity 10000 -alias cricscores
+#
+storePassword=your_store_password
+keyPassword=your_key_password
+keyAlias=cricscores
+# Absolute path, or relative to the android/app directory.
+storeFile=C:/keys/cricscores-release.jks
