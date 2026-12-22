@@ -210,3 +210,43 @@ The first signed build failed with "keystore password was incorrect". The cause
 was PowerShell's `Out-File -Encoding utf8`, which writes a UTF-8 BOM
 (`EF BB BF`); reading the file back prefixed those bytes to the password. Write
 password files with `printf` or `-Encoding ascii`, never `Out-File -Encoding utf8`.
+
+---
+
+## Published (22 Dec 2026)
+
+Repository: https://github.com/deep-kakadia/CricScores
+Release:    https://github.com/deep-kakadia/CricScores/releases/latest
+
+v1.0.0 built and signed by GitHub Actions, verified against the local keystore:
+
+```
+Signer DN      : CN=CricScores, O=CricScores, C=IN
+Signer SHA-256 : 10e109f1476b8b85e6c091875bf7cdaa454b3b855f567f2087d747dd02ba09f2
+APK size       : 59.0 MB
+```
+
+### Gotcha: GITHUB_TOKEN is read-only by default
+
+The first tag build compiled and signed the APK correctly, then failed on
+"Publish release". New repositories give GITHUB_TOKEN read-only scope, so
+creating a Release is denied. Fixed by adding to the workflow:
+
+```yaml
+permissions:
+  contents: write
+```
+
+It only shows up on a tag push, because that is the one step a branch build
+skips.
+
+### Shipping an update
+
+1. Bump `version:` in `pubspec.yaml` AND `currentVersion` in
+   `lib/services/update_service.dart` — they must match or the in-app check
+   will not notice the new version.
+2. Commit, push.
+3. `git tag v1.0.1` then `git push origin v1.0.1`.
+
+Actions builds, signs and publishes it. Existing users are prompted by
+Settings -> Check for updates.
