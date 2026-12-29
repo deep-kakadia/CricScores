@@ -9,7 +9,7 @@ Latest APK: **[Releases](../../releases/latest)** → `app-release.apk`
 
 Android will ask you to allow installing from your browser, and Play Protect
 will warn about an unknown developer — both are expected outside the Play
-Store. Needs Android 5.0 or newer.
+Store. Needs Android 7.0 or newer.
 
 ## What it does
 
