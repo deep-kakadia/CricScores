@@ -4,10 +4,6 @@ import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'config/app_config.dart';
-import 'providers/auth_provider.dart';
-import 'screens/auth/auth_gate.dart';
-import 'screens/auth/login_screen.dart';
-import 'screens/auth/signup_screen.dart';
 
 import 'providers/match_provider.dart';
 import 'providers/tournament_provider.dart';
@@ -43,7 +39,7 @@ Future<void> main() async {
   ]);
 
   // Only start Supabase when this build was given credentials. Without them
-  // the app runs fully local, exactly as it did before accounts existed —
+  // the app runs fully local, and
   // missing configuration must never be able to brick the app.
   if (AppConfig.isSupabaseConfigured) {
     try {
@@ -100,7 +96,6 @@ class CricScoresApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MultiProvider(
       providers: [
-        ChangeNotifierProvider(create: (_) => AuthProvider()),
         ChangeNotifierProvider(create: (_) => matches ?? MatchProvider()),
         ChangeNotifierProvider(create: (_) => TournamentProvider()),
         ChangeNotifierProvider(create: (_) => LanProvider()),
@@ -118,11 +113,9 @@ class CricScoresApp extends StatelessWidget {
                 matchProvider.isDarkMode ? ThemeMode.dark : ThemeMode.light,
             themeAnimationDuration: Duration.zero,
             builder: (context, child) => PaletteScope(child: child!),
-            home: const AuthGate(),
+            home: const HomeScreen(),
             routes: {
               '/home': (context) => const HomeScreen(),
-              '/login': (context) => const LoginScreen(),
-              '/signup': (context) => const SignUpScreen(),
               '/create-team': (context) => const CreateTeamScreen(),
               '/create-tournament': (context) => const CreateTournamentScreen(),
               '/match-setup': (context) => const MatchSetupScreen(),

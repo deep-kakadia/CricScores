@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
-import '../../providers/auth_provider.dart';
 import '../../providers/live_provider.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_theme.dart';
@@ -58,10 +57,6 @@ class _JoinMatchScreenState extends State<JoinMatchScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final live = context.watch<LiveProvider>();
-    final auth = context.watch<AuthProvider>();
-
-    final needsAccount =
-        live.isAvailable && auth.status != AuthStatus.signedIn;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Watch live')),
@@ -78,14 +73,7 @@ class _JoinMatchScreenState extends State<JoinMatchScreen> {
             if (!live.isAvailable)
               const _Notice('Watching online is not available in this version '
                   'of the app.')
-            else if (needsAccount) ...[
-              const _Notice('Sign in to watch a match online.'),
-              const SizedBox(height: 12),
-              FilledButton(
-                onPressed: () => Navigator.pushNamed(context, '/login'),
-                child: const Text('Sign in'),
-              ),
-            ] else ...[
+            else ...[
               JoinKeyField(
                 autofocus: true,
                 enabled: !_joining,

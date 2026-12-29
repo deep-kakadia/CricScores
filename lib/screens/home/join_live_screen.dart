@@ -6,7 +6,6 @@ import 'package:provider/provider.dart';
 import '../../engines/score_actions.dart';
 import '../../models/ball.dart';
 import '../../models/match.dart';
-import '../../providers/auth_provider.dart';
 import '../../providers/lan_provider.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/match_view.dart';
@@ -246,10 +245,7 @@ class _Finder extends StatelessWidget {
                             subtitle: Text(ip),
                             trailing:
                                 const Icon(Icons.chevron_right_rounded),
-                            onTap: () => lan.joinMatch(ip,
-                                name: context
-                                    .read<AuthProvider>()
-                                    .greetingName),
+                            onTap: () => lan.joinMatch(ip),
                           ),
                         ],
                       ],

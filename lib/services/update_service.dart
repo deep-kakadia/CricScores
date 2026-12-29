@@ -35,7 +35,7 @@ class UpdateService {
   UpdateService._();
 
   /// Keep in step with `version:` in pubspec.yaml.
-  static const String currentVersion = '1.1.0';
+  static const String currentVersion = '1.1.1';
 
   /// Set to the repository that hosts the releases, as "owner/name".
   ///

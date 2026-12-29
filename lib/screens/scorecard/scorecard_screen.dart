@@ -263,62 +263,6 @@ class _InningsTabState extends State<_InningsTab>
   }
 }
 
-/// A row of a stats table: a name (with a note under it) and number columns.
-class _TableRow extends StatelessWidget {
-  const _TableRow(this.name, this.cells,
-      {this.note, this.header = false, this.onTap});
-  final String name;
-  final String? note;
-  final List<(String, double)> cells;
-  final bool header;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    final cellStyle = (header ? text.labelMedium : text.bodyMedium)?.copyWith(
-        fontFeatures: const [FontFeature.tabularFigures()]);
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding:
-            EdgeInsets.symmetric(horizontal: 14, vertical: header ? 8 : 9),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(name,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: header
-                          ? text.labelMedium
-                          : text.bodyMedium
-                              ?.copyWith(fontWeight: FontWeight.w500)),
-                  if (note != null) Text(note!, style: text.labelMedium),
-                ],
-              ),
-            ),
-            for (final (i, (value, width)) in cells.indexed)
-              SizedBox(
-                width: width,
-                child: Text(
-                  value,
-                  textAlign: TextAlign.right,
-                  maxLines: 1,
-                  style: i == 0 && !header
-                      ? cellStyle?.copyWith(fontWeight: FontWeight.w700)
-                      : cellStyle,
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 void _openProfile(BuildContext context, Player? p) {
   if (p == null) return;
   Navigator.of(context).push(
@@ -377,31 +321,15 @@ class _BattingCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const _TableRow('Batting',
-              [('R', 32), ('B', 32), ('4s', 28), ('6s', 28), ('SR', 46)],
-              header: true),
+          const StatRow.battingHeader(),
           const Divider(),
           for (final id in order)
-            () {
-              final f = view.batter(id, innings);
-              return _TableRow(
-                view.nameOf(id),
-                [
-                  ('${f.runs}', 32),
-                  ('${f.balls}', 32),
-                  ('${f.fours}', 28),
-                  ('${f.sixes}', 28),
-                  (
-                    f.balls == 0
-                        ? '-'
-                        : (f.runs * 100 / f.balls).toStringAsFixed(0),
-                    46
-                  ),
-                ],
-                note: status(id),
-                onTap: () => _openProfile(context, view.player(id)),
-              );
-            }(),
+            StatRow.batter(
+              view.nameOf(id),
+              view.batter(id, innings),
+              note: status(id),
+              onTap: () => _openProfile(context, view.player(id)),
+            ),
           const Divider(),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
@@ -452,41 +380,18 @@ class _BowlingCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final maidens = <String, int>{};
-    for (final o in MatchView.oversOf(innings)) {
-      if (RuleEngine.isMaiden(o.balls)) {
-        final id = o.balls.last.bowlerId;
-        maidens[id] = (maidens[id] ?? 0) + 1;
-      }
-    }
     return Panel(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Column(
         children: [
-          const _TableRow('Bowling',
-              [('O', 36), ('M', 28), ('R', 32), ('W', 28), ('Econ', 46)],
-              header: true),
+          const StatRow.bowlingHeader(),
           const Divider(),
           for (final id in {for (final b in innings.balls) b.bowlerId})
-            () {
-              final f = view.bowling(id, innings);
-              return _TableRow(
-                view.nameOf(id),
-                [
-                  (f.overs, 36),
-                  ('${maidens[id] ?? 0}', 28),
-                  ('${f.runs}', 32),
-                  ('${f.wickets}', 28),
-                  (
-                    f.legalBalls == 0
-                        ? '-'
-                        : (f.runs * 6 / f.legalBalls).toStringAsFixed(1),
-                    46
-                  ),
-                ],
-                onTap: () => _openProfile(context, view.player(id)),
-              );
-            }(),
+            StatRow.bowler(
+              view.nameOf(id),
+              view.bowling(id, innings),
+              onTap: () => _openProfile(context, view.player(id)),
+            ),
         ],
       ),
     );

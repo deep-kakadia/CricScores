@@ -1,4 +1,4 @@
-# Supabase setup — accounts
+# Supabase setup — online live scoring
 
 One-time setup. Takes about ten minutes. Everything here is on the free tier.
 
@@ -13,8 +13,8 @@ One-time setup. Takes about ten minutes. Everything here is on the free tier.
 
 **Authentication → Sign In / Providers → Email → "Confirm email" → off → Save.**
 
-The app signs people up with a synthetic address built from their username
-(`rahul` becomes `rahul@cricscores.invalid`). That domain does not accept mail,
+The app registers each phone with a made-up address
+(such as `phone_x7k2@cricscores.invalid`). That domain does not accept mail,
 so if confirmation is left on, every account is created but can never be
 signed in to. The app detects this case and says so, but it is easier to just
 turn it off now.
@@ -34,7 +34,7 @@ It is safe to run more than once. It creates:
 - Row Level Security policies — anyone signed in can read profiles, but you can
   only ever write your own;
 - a trigger that creates the profile row automatically at sign-up;
-- a `username_exists()` function so the sign-up screen can say "that name is
+- a `username_exists()` function used by version 1.1.0 and older to say "that name is
   taken" before you submit.
 
 ## 4. Get the two keys
@@ -82,50 +82,19 @@ flutter run --dart-define-from-file=dart_defines.json
 ## 6. Without the keys
 
 If you build with no `--dart-define`, the app runs exactly as it did before:
-fully local, no sign-in screen, every feature working. That is deliberate — a
+fully local, with every feature except online sharing. That is deliberate — a
 missing key must never be able to lock you out of your own app.
 
 ---
 
-## How the accounts work
+## How phones are recognised
 
-**Username and password only.** No email, no phone, no verification step.
+**There is no login.** The first time a phone shares or watches a match online,
+it registers itself with a made-up name and a long random password. Both stay
+in the app's private storage, and nobody has to see or remember them.
 
-Supabase Auth is built around email addresses, so the app maps a username to
-`<username>@cricscores.invalid` internally. Users never see or type that.
-`.invalid` is reserved by [RFC 2606](https://www.rfc-editor.org/rfc/rfc2606)
-and can never be registered by anyone, so these addresses are guaranteed to go
-nowhere.
+The server needs this so that only the phone scoring a match can change it.
+Scoring on its own never contacts the server.
 
-The reason for going through Supabase Auth rather than keeping a table of
-usernames and passwords ourselves: Supabase hashes passwords with bcrypt,
-issues and rotates JWTs, and stores the session securely on the device. Writing
-any of that by hand is how password databases end up leaked. **The app never
-sees, stores or logs a password** — it goes straight to Supabase at sign-in.
-
-**Offline.** The session is kept on disk. After the first sign-in the app opens
-and scores with no connection at all; it only needs the network to sign in,
-sign up, or (next phase) sync a live match.
-
-**Usernames** are 3–20 characters, must start with a letter, and allow letters,
-numbers and underscore. They are stored lowercase, and the rule is enforced
-both in the app and by a CHECK constraint in the database.
-
-**Passwords** must be at least 8 characters. There is deliberately no "must
-contain a symbol" rule — those mostly produce predictable substitutions without
-adding real strength.
-
-## No password reset — know this before you ship
-
-Because accounts have no real email address, **a forgotten password cannot be
-reset by the user.** The sign-up screen warns about this.
-
-If someone does get locked out, you can reset it for them from the Supabase
-dashboard: **Authentication → Users**, find the user, **Send password
-recovery** won't work (no inbox), so use the **⋯ → Reset password** option to
-set a new one directly, then tell them the new password through some other
-channel.
-
-If that becomes a real nuisance, the fix is to make email an *optional* field
-at sign-up and offer recovery only to people who filled it in. Worth
-considering once the app has real users.
+If the app is uninstalled, the phone gets a new identity next time. Matches and
+teams are kept on the phone, so use **Settings > Back up everything** first.

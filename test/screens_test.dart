@@ -3,8 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:cric_scores/models/match.dart';
 import 'package:cric_scores/models/tournament.dart';
-import 'package:cric_scores/screens/auth/login_screen.dart';
-import 'package:cric_scores/screens/auth/signup_screen.dart';
 import 'package:cric_scores/screens/chatbot/chatbot_screen.dart';
 import 'package:cric_scores/screens/ground_preview/ground_preview_screen.dart';
 import 'package:cric_scores/screens/home/home_screen.dart';
@@ -114,8 +112,6 @@ void main() {
           h
         ),
         '16_settings': (const SettingsScreen(), null, h),
-        '17_login': (const LoginScreen(), null, h),
-        '18_signup': (const SignUpScreen(), null, h),
         '19_assistant': (const ChatbotScreen(), null, h),
         '20_shot': (
           const GroundPreviewScreen(runs: 4, groundType: GroundType.normal),
@@ -270,7 +266,7 @@ void main() {
       for (final g in [
         'Runs per over',
         'Wagon wheel',
-        'Win chance',
+        'Win prediction',
         'Partnerships',
         'Ball by ball',
       ]) {

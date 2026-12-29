@@ -41,11 +41,15 @@ class InningsView {
 
 class BatterFigures {
   int runs = 0, balls = 0, fours = 0, sixes = 0;
+  String get strikeRate =>
+      balls == 0 ? '-' : (runs * 100 / balls).toStringAsFixed(1);
 }
 
 class BowlerFigures {
-  int runs = 0, wickets = 0, legalBalls = 0;
+  int runs = 0, wickets = 0, legalBalls = 0, maidens = 0;
   String get overs => formatOvers(legalBalls);
+  String get economy =>
+      legalBalls == 0 ? '-' : (runs * 6 / legalBalls).toStringAsFixed(2);
   String get score => '$wickets/$runs';
 }
 
@@ -143,16 +147,21 @@ class MatchView {
       if (current.balls.isEmpty) {
         return match.isSuperOver ? 'Super over' : 'Ready to start';
       }
-      return 'Run rate ${current.runRate.toStringAsFixed(2)}';
+      return currentRate;
     }
     return 'Need $runsNeeded from ${plural(ballsLeft, 'ball')}';
   }
 
-  /// The supporting figure beside [headline].
+  String get currentRate => 'CRR ${current.runRate.toStringAsFixed(2)}';
+
+  /// What sits beside [headline]: both rates in a chase, one to a line.
   String? get headlineDetail {
     if (match.isMatchComplete || inningsOver) return null;
     if (match.currentInnings == 1) return '${plural(ballsLeft, 'ball')} left';
-    return ballsLeft == 0 ? null : 'RRR ${requiredRate.toStringAsFixed(2)}';
+    return [
+      currentRate,
+      if (ballsLeft > 0) 'RRR ${requiredRate.toStringAsFixed(2)}',
+    ].join('\n');
   }
 
   String get stage {
@@ -201,7 +210,21 @@ class MatchView {
       if (b.isLegal) f.legalBalls++;
       if (b.isBowlerWicket) f.wickets++;
     }
+    for (final o in oversOf(innings ?? current)) {
+      if (o.balls.last.bowlerId == id && RuleEngine.isMaiden(o.balls)) {
+        f.maidens++;
+      }
+    }
     return f;
+  }
+
+  /// Whoever bowled most recently before the current bowler: usually the one
+  /// bowling from the other end.
+  Player? get otherBowler {
+    for (final b in current.balls.reversed) {
+      if (b.bowlerId != match.currentBowlerId) return player(b.bowlerId);
+    }
+    return null;
   }
 
   late final List<OverView> overs = oversOf(current);

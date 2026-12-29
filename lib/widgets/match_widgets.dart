@@ -50,7 +50,8 @@ class Scoreboard extends StatelessWidget {
               winner: done && view.match.winnerTeamId == bottom.team.id),
           const SizedBox(height: 14),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            constraints: const BoxConstraints(minHeight: 44),
             decoration: BoxDecoration(
               color: AppColors.headerChip,
               borderRadius: BorderRadius.circular(8),
@@ -63,7 +64,9 @@ class Scoreboard extends StatelessWidget {
                 ),
                 if (view.headlineDetail != null) ...[
                   const SizedBox(width: 12),
-                  Text(view.headlineDetail!, style: _onNavy(14, muted: true)),
+                  Text(view.headlineDetail!,
+                      textAlign: TextAlign.right,
+                      style: _onNavy(14).copyWith(height: 1.35)),
                 ],
               ],
             ),
@@ -199,14 +202,17 @@ class OverRow extends StatelessWidget {
     final legal = over.balls.where((b) => b.isLegal).length;
     return Row(
       children: [
-        SizedBox(
-          width: 54,
-          child: Text('Over ${over.number + 1}', style: text.bodySmall),
+        ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 54),
+          child: Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: Text('Over ${over.number + 1}', style: text.bodySmall),
+          ),
         ),
         Expanded(
           child: LayoutBuilder(builder: (context, box) {
-            // Six balls fit on one line on all but the narrowest phones.
-            final size = ((box.maxWidth - 25) / 6).clamp(28.0, 34.0);
+            // Boxes shrink so that six balls stay on one line.
+            final size = ((box.maxWidth - 25) / 6).floorToDouble().clamp(24.0, 34.0);
             return Wrap(
               spacing: 5,
               runSpacing: 6,
@@ -247,96 +253,209 @@ class OverRow extends StatelessWidget {
   }
 }
 
-/// Both batters and the bowler. The dot marks who is facing.
-class AtTheCrease extends StatelessWidget {
-  const AtTheCrease(this.view, {super.key});
-  final MatchView view;
+/// A row of a stats table: a name (with a note under it) and number columns.
+/// The live screen and the scorecard share it, so their columns always match.
+class StatRow extends StatelessWidget {
+  const StatRow(
+    this.name,
+    this.cells, {
+    super.key,
+    this.note,
+    this.header = false,
+    this.marked = false,
+    this.dense = false,
+    this.boldAt = 0,
+    this.inset = 14,
+    this.onTap,
+  });
+
+  const StatRow.battingHeader({Key? key, bool dense = false, double inset = 14})
+      : this('Batting', const ['R', 'B', '4s', '6s', 'SR'],
+            key: key, header: true, dense: dense, inset: inset);
+
+  const StatRow.bowlingHeader({Key? key, bool dense = false, double inset = 14})
+      : this('Bowling', const ['O', 'M', 'R', 'W', 'Econ'],
+            key: key, header: true, dense: dense, inset: inset);
+
+  StatRow.batter(String name, BatterFigures f,
+      {Key? key,
+      String? note,
+      bool marked = false,
+      bool dense = false,
+      double inset = 14,
+      VoidCallback? onTap})
+      : this(name,
+            ['${f.runs}', '${f.balls}', '${f.fours}', '${f.sixes}', f.strikeRate],
+            key: key, note: note, marked: marked, dense: dense, inset: inset, onTap: onTap);
+
+  StatRow.bowler(String name, BowlerFigures f,
+      {Key? key,
+      bool marked = false,
+      bool dense = false,
+      double inset = 14,
+      VoidCallback? onTap})
+      : this(name,
+            [f.overs, '${f.maidens}', '${f.runs}', '${f.wickets}', f.economy],
+            key: key, boldAt: 3, marked: marked, dense: dense, inset: inset, onTap: onTap);
+
+  final String name;
+  final String? note;
+  final List<String> cells;
+  final bool header;
+
+  /// On strike, or bowling now. Shown with a star, as on television.
+  final bool marked;
+
+  /// Closer rows, for short phones.
+  final bool dense;
+
+  /// The column that matters most: runs for a batter, wickets for a bowler.
+  final int boldAt;
+  final double inset;
+  final VoidCallback? onTap;
+
+  static const _widths = [32.0, 30.0, 28.0, 28.0, 48.0];
 
   @override
   Widget build(BuildContext context) {
-    final bowler = view.bowler;
-    final figures = view.bowling(bowler?.id);
-    return Column(
-      children: [
-        _batter(context, view.match.currentBatsmanStrikeId, facing: true),
-        if (view.match.currentBatsmanNonStrikeId != null ||
-            !view.match.config.lastManStandingEnabled)
-          _batter(context, view.match.currentBatsmanNonStrikeId),
-        const Padding(
-            padding: EdgeInsets.symmetric(vertical: 6), child: Divider()),
-        _line(
-          context,
-          name: bowler?.name ?? 'Choose a bowler',
-          tag: bowler == null ? null : 'bowling',
-          value: bowler == null ? '' : figures.score,
-          detail: bowler == null ? '' : '${figures.overs} ov',
-        ),
-      ],
-    );
-  }
-
-  Widget _batter(BuildContext context, String? id, {bool facing = false}) {
-    final f = view.batter(id);
-    return _line(
-      context,
-      name: view.player(id)?.name ?? 'Next batter',
-      facing: facing && id != null,
-      value: id == null ? '' : '${f.runs}',
-      detail: id == null ? '' : plural(f.balls, 'ball'),
-    );
-  }
-
-  Widget _line(BuildContext context,
-      {required String name,
-      String? tag,
-      bool facing = false,
-      required String value,
-      required String detail}) {
     final text = Theme.of(context).textTheme;
-    final weight = facing ? FontWeight.w600 : FontWeight.w400;
-    return Semantics(
-      label: '$name${facing ? ', on strike' : ''}, $value, $detail',
-      excludeSemantics: true,
+    final cellStyle = (header ? text.labelMedium : text.bodyMedium)
+        ?.copyWith(fontFeatures: _figures);
+    final nameStyle = header
+        ? text.labelMedium
+        : text.bodyMedium?.copyWith(
+            fontWeight: marked ? FontWeight.w700 : FontWeight.w500);
+    return InkWell(
+      onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
+        padding: EdgeInsets.symmetric(
+            horizontal: inset, vertical: dense ? 3 : (header ? 7 : 8)),
         child: Row(
           children: [
-            Container(
-              width: 8,
-              height: 8,
-              margin: const EdgeInsets.only(right: 10),
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: facing ? AppColors.primary : Colors.transparent,
-              ),
-            ),
             Expanded(
-              child: Text.rich(
-                TextSpan(
-                  text: name,
-                  style: text.bodyLarge?.copyWith(fontWeight: weight),
-                  children: [
-                    if (tag != null)
-                      TextSpan(text: '  $tag', style: text.bodySmall),
-                  ],
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                          child: header
+                              ? Text(name, maxLines: 1, style: nameStyle)
+                              : _FittedName(name, nameStyle)),
+                      if (marked)
+                        Text(' *',
+                            semanticsLabel: ', now',
+                            style: nameStyle?.copyWith(
+                                color: AppColors.primary)),
+                    ],
+                  ),
+                  if (note != null) Text(note!, style: text.labelMedium),
+                ],
               ),
             ),
-            const SizedBox(width: 8),
-            Text(value,
-                style: text.titleMedium?.copyWith(fontFeatures: _figures)),
-            SizedBox(
-              width: 72,
-              child: Text(detail,
-                  textAlign: TextAlign.right,
-                  style: text.bodySmall?.copyWith(fontFeatures: _figures)),
-            ),
+            for (final (i, value) in cells.indexed)
+              SizedBox(
+                width: _widths[i],
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 4),
+                  // Large text settings shrink a number rather than cut it.
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerRight,
+                    child: Text(
+                      value,
+                      maxLines: 1,
+                      style: i == boldAt && !header
+                          ? cellStyle?.copyWith(fontWeight: FontWeight.w700)
+                          : cellStyle,
+                    ),
+                  ),
+                ),
+              ),
           ],
         ),
       ),
     );
+  }
+}
+
+/// A full name where it fits, otherwise "S Menon".
+class _FittedName extends StatelessWidget {
+  const _FittedName(this.name, this.style);
+  final String name;
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(builder: (context, box) {
+      final painter = TextPainter(
+        text: TextSpan(
+            text: name, style: DefaultTextStyle.of(context).style.merge(style)),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+        maxLines: 1,
+      )..layout();
+      final fits = painter.width <= box.maxWidth;
+      painter.dispose();
+      final parts = name.trim().split(RegExp(r'\s+'));
+      return Text(
+        fits || parts.length < 2
+            ? name
+            : '${parts.first.characters.first} ${parts.last}',
+        semanticsLabel: name,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: style,
+      );
+    });
+  }
+}
+
+/// Both batters and both bowlers with full figures, the way cricket
+/// scoreboards show them.
+class AtTheCrease extends StatelessWidget {
+  const AtTheCrease(this.view,
+      {super.key, this.inset = 0, this.dense = false});
+  final MatchView view;
+  final double inset;
+
+  /// For short phones: closer rows, and only whoever is bowling now.
+  final bool dense;
+
+  @override
+  Widget build(BuildContext context) {
+    final match = view.match;
+    final bowler = view.bowler;
+    final other = view.otherBowler;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        StatRow.battingHeader(dense: dense, inset: inset),
+        const Divider(),
+        _batter(match.currentBatsmanStrikeId, facing: true),
+        if (match.currentBatsmanNonStrikeId != null ||
+            !match.config.lastManStandingEnabled)
+          _batter(match.currentBatsmanNonStrikeId),
+        const Divider(),
+        StatRow.bowlingHeader(dense: dense, inset: inset),
+        const Divider(),
+        if (bowler != null)
+          StatRow.bowler(bowler.name, view.bowling(bowler.id),
+              marked: true, dense: dense, inset: inset),
+        if (bowler == null && other == null)
+          StatRow('Next bowler', const [], dense: dense, inset: inset),
+        if (other != null && (!dense || bowler == null))
+          StatRow.bowler(other.name, view.bowling(other.id), dense: dense, inset: inset),
+      ],
+    );
+  }
+
+  Widget _batter(String? id, {bool facing = false}) {
+    final p = view.player(id);
+    return p == null
+        ? StatRow('Next batter', const [], dense: dense, inset: inset)
+        : StatRow.batter(p.name, view.batter(id),
+            marked: facing, dense: dense, inset: inset);
   }
 }
 

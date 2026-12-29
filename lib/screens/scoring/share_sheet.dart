@@ -4,7 +4,6 @@ import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../models/match.dart';
-import '../../providers/auth_provider.dart';
 import '../../providers/lan_provider.dart';
 import '../../providers/live_provider.dart';
 import '../../theme/app_colors.dart';
@@ -40,22 +39,18 @@ class _Online extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final live = context.watch<LiveProvider>();
-    final signedIn =
-        context.watch<AuthProvider>().status == AuthStatus.signedIn;
     final text = Theme.of(context).textTheme;
     final key = match.joinKey;
     final on = live.isBroadcasting;
 
     final note = !live.isAvailable
         ? 'Online sharing is not available in this version of the app.'
-        : !signedIn
-            ? 'Sign in to share this match online.'
-            : !on
-                ? 'Anyone with this key can watch from anywhere.'
-                : live.connection == LiveConnection.live
-                    ? 'Live now. ${live.viewerCount} watching.'
-                    : 'Waiting for a signal. The score is sent as soon as '
-                        'there is one.';
+        : !on
+            ? 'Anyone with this key can watch from anywhere.'
+            : live.connection == LiveConnection.live
+                ? 'Live now. ${live.viewerCount} watching.'
+                : 'Waiting for a signal. The score is sent as soon as '
+                    'there is one.';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -63,7 +58,7 @@ class _Online extends StatelessWidget {
         Text('Online', style: text.titleMedium),
         const SizedBox(height: 4),
         Text(note, style: text.bodySmall),
-        if (live.isAvailable && signedIn && key != null) ...[
+        if (live.isAvailable && key != null) ...[
           const SizedBox(height: 14),
           Container(
             padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),

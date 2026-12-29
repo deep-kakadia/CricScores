@@ -9,6 +9,7 @@ import '../../theme/app_colors.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/match_view.dart';
 import '../../widgets/match_widgets.dart';
+import '../../widgets/update_notice.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -64,8 +65,8 @@ class _HomeScreenState extends State<HomeScreen> {
             style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
         actions: [
           IconButton(
-            icon: const Icon(Icons.person_outline_rounded, size: 26),
-            tooltip: 'Account and settings',
+            icon: const Icon(Icons.settings_outlined, size: 25),
+            tooltip: 'Settings',
             onPressed: () => _open('/settings'),
           ),
           const SizedBox(width: 8),
@@ -101,6 +102,7 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  const UpdateNotice(),
                   Card(
                     child: Column(
                       children: [

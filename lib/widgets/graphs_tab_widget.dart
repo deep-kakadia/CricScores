@@ -7,6 +7,7 @@ import '../models/match.dart';
 import '../models/player.dart';
 import '../models/team.dart';
 import '../engines/rule_engine.dart';
+import '../engines/win_predictor.dart';
 import '../theme/app_colors.dart';
 import '../utils/match_view.dart';
 import 'match_widgets.dart';
@@ -37,7 +38,7 @@ class _GraphsTabWidgetState extends State<GraphsTabWidget> {
   static const _subTabs = <String>[
     'Runs per over',
     'Wagon wheel',
-    'Win chance',
+    'Win prediction',
     'Partnerships',
     'Ball by ball',
   ];
@@ -427,71 +428,19 @@ class _WinProbabilityTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final totalBalls = match.config.totalOvers * 6;
-    final wicketsAvailable = match.config.playersPerTeam - 1;
-
     final view = MatchView.regular(match);
-    final innings1 = view.first.balls;
-    final innings2 = view.second.balls;
-    final target = view.first.runs + 1;
-
-    if (innings1.isEmpty && innings2.isEmpty) {
-      return _emptyCard(
-        'No data yet — win probability appears after the first ball.',
-        isDark,
-      );
+    final points = WinPredictor.history(match);
+    if (points.isEmpty) {
+      return _emptyCard('Appears after the first ball.', isDark);
     }
-
-    // Compute series.
-    final team1Series = <Offset>[]; // (overFraction, prob%)
-    final team2Series = <Offset>[];
-
-    // 1st innings → team1 = batting team.  We'll model it as "team batting
-    // first" probability.  For simplicity use the projected-score heuristic
-    // for team1 line during innings1, and 100 - that for team2 line.
-    int runs = 0;
-    int wickets = 0;
-    int legalBalls = 0;
-    for (final b in innings1) {
-      if (!b.isWide && !b.isNoBall) legalBalls++;
-      runs += b.runsScored;
-      if (b.isWicket) wickets++;
-      final prob = _calcWinProbability(
-        currentRuns: runs,
-        currentWickets: wickets,
-        ballsBowled: legalBalls,
-        totalBalls: totalBalls,
-        target: 0,
-        wicketsAvailable: wicketsAvailable,
-        isChasing: false,
-      );
-      final x = legalBalls / totalBalls;
-      team1Series.add(Offset(x, prob));
-      team2Series.add(Offset(x, 100 - prob));
-    }
-
-    // 2nd innings → team1 (bowling) probability is 100 - team2 prob.
-    int runs2 = 0;
-    int wickets2 = 0;
-    int legalBalls2 = 0;
-    final innings1Width = legalBalls / totalBalls;
-    for (final b in innings2) {
-      if (!b.isWide && !b.isNoBall) legalBalls2++;
-      runs2 += b.runsScored;
-      if (b.isWicket) wickets2++;
-      final prob2 = _calcWinProbability(
-        currentRuns: runs2,
-        currentWickets: wickets2,
-        ballsBowled: legalBalls2,
-        totalBalls: totalBalls,
-        target: target,
-        wicketsAvailable: wicketsAvailable,
-        isChasing: true,
-      );
-      final x = innings1Width + (legalBalls2 / totalBalls);
-      team2Series.add(Offset(x, prob2));
-      team1Series.add(Offset(x, 100 - prob2));
-    }
+    // The painter counts across in innings, not overs.
+    final team1Series = [
+      for (final p in points)
+        Offset(p.overs / match.config.totalOvers, p.chance * 100),
+    ];
+    final team2Series = [
+      for (final p in team1Series) Offset(p.dx, 100 - p.dy),
+    ];
 
     // Determine who is team1 vs team2 colour-wise.
     final battingFirst = view.first.team;
@@ -503,7 +452,7 @@ class _WinProbabilityTab extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Chance of winning (%)',
+            'Win prediction (%)',
             style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w700,
@@ -597,36 +546,6 @@ class _WinProbabilityTab extends StatelessWidget {
         ),
       ),
     );
-  }
-}
-
-double _calcWinProbability({
-  required int currentRuns,
-  required int currentWickets,
-  required int ballsBowled,
-  required int totalBalls,
-  required int target,
-  required int wicketsAvailable,
-  required bool isChasing,
-}) {
-  if (isChasing) {
-    final ballsLeft = totalBalls - ballsBowled;
-    if (ballsLeft <= 0) return currentRuns >= target ? 100 : 0;
-    final runsNeeded = target - currentRuns;
-    if (runsNeeded <= 0) return 100;
-    final rrr = (runsNeeded / ballsLeft) * 6;
-    final crr = ballsBowled > 0 ? (currentRuns / ballsBowled) * 6 : 0;
-    final wicketsLeft = wicketsAvailable - currentWickets;
-
-    double prob = 50.0;
-    prob -= (rrr - 6) * 5; // higher RRR = lower probability
-    prob += (crr - 6) * 3; // higher CRR = higher probability
-    prob -= (wicketsAvailable - wicketsLeft) * 5; // wickets fall = drop
-    return prob.clamp(0, 100);
-  } else {
-    final projected =
-        ballsBowled > 0 ? (currentRuns / ballsBowled) * totalBalls : 0;
-    return ((projected / 180) * 100).clamp(0, 100).toDouble();
   }
 }
 

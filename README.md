@@ -36,7 +36,7 @@ Store. Needs Android 7.0 or newer.
 
 **Everything else**
 - Works entirely offline; matches live in a local database
-- Username + password accounts, no email needed
+- No login: a phone registers itself quietly the first time it shares or watches online
 - Back up and restore all your data
 
 ## Building it yourself
@@ -50,7 +50,7 @@ flutter test
 flutter build apk --release
 ```
 
-Live scoring and accounts need a Supabase project. Without one the app still
+Online live scoring needs a Supabase project. Without one the app still
 builds and runs, just fully local. See `SUPABASE_SETUP.md`.
 
 ```bash
@@ -62,7 +62,7 @@ flutter build apk --release --dart-define-from-file=dart_defines.json
 | File | What it covers |
 |---|---|
 | `NEXT_STEPS.md` | Build status, toolchain pin, what is done and what is not |
-| `SUPABASE_SETUP.md` | Setting up accounts and live scoring |
+| `SUPABASE_SETUP.md` | Setting up online live scoring |
 | `RELEASE_GUIDE.md` | Signing and publishing |
 | `BUG_REPORT.md` | The original audit this work started from |
 | `supabase/*.sql` | Database schema, run in order 01, 02, 04, 05 |

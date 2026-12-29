@@ -14,7 +14,6 @@ import 'package:cric_scores/models/ball.dart';
 import 'package:cric_scores/models/match.dart';
 import 'package:cric_scores/models/player.dart';
 import 'package:cric_scores/models/team.dart';
-import 'package:cric_scores/providers/auth_provider.dart';
 import 'package:cric_scores/providers/lan_provider.dart';
 import 'package:cric_scores/providers/live_provider.dart';
 import 'package:cric_scores/providers/match_provider.dart';
@@ -169,7 +168,6 @@ Future<CricketMatch> startMatch(
 class AppHarness {
   final match = MatchProvider();
   final tournament = TournamentProvider();
-  final auth = AuthProvider();
   final lan = LanProvider();
   final LiveProvider live;
 
@@ -187,7 +185,6 @@ class AppHarness {
       key: _boundary,
       child: MultiProvider(
         providers: [
-          ChangeNotifierProvider.value(value: auth),
           ChangeNotifierProvider.value(value: match),
           ChangeNotifierProvider.value(value: tournament),
           ChangeNotifierProvider.value(value: lan),

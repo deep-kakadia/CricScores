@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 
 import '../engines/rule_engine.dart';
+import '../engines/win_predictor.dart';
 import '../models/match.dart';
 import '../models/player.dart';
 import '../theme/app_theme.dart';
 import '../utils/match_view.dart';
 import 'match_widgets.dart';
+import 'win_bar.dart';
 
 /// First tab when watching or looking back at a match: who is in, the last few
 /// overs, and the facts people ask about. Once it is over, the best players.
@@ -27,7 +29,13 @@ class MatchLiveTab extends StatelessWidget {
       padding: const EdgeInsets.symmetric(
           horizontal: AppTheme.gutter, vertical: 12),
       children: [
-        if (!done && !live.inningsOver) Panel(child: AtTheCrease(live)),
+        if (!done && !live.inningsOver)
+          Panel(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: AtTheCrease(live, inset: 14),
+          ),
+        if (!done && WinPredictor.percent(live) != null)
+          Panel(child: WinBar(live)),
         if (best != null)
           Panel(
             title: 'Player of the match',
@@ -57,7 +65,7 @@ class MatchLiveTab extends StatelessWidget {
                 FactRow('Last wicket', view.lastWicket!),
               if (!done && view.current.balls.isNotEmpty)
                 FactRow('Partnership', view.partnership),
-              if (view.isChase)
+              if (done && view.isChase)
                 FactRow('Run rate', view.current.runRate.toStringAsFixed(2)),
               if (view.toss != null) FactRow('Toss', view.toss!),
               FactRow('Overs', '${match.config.totalOvers} a side'),

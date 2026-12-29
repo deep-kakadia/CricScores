@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/ball.dart';
 import '../models/match.dart';
 import '../utils/join_key.dart';
+import 'device_account.dart';
 
 /// Why a live operation failed, in terms the UI can act on.
 enum LiveError { notSignedIn, notConfigured, noSuchKey, network, server }
@@ -45,7 +46,7 @@ class LiveMatchService {
   /// Idempotent: calling it again for the same match updates the existing row,
   /// so re-sharing after a disconnect is safe.
   Future<void> publishMatch(CricketMatch match) async {
-    final userId = _requireUser();
+    final userId = await _connect();
     final key = match.joinKey;
     if (key == null || !JoinKey.isValid(key)) {
       throw const LiveException(
@@ -144,7 +145,7 @@ class LiveMatchService {
   ///
   /// Throws [LiveError.noSuchKey] when no live match has that key.
   Future<String> joinByKey(String key) async {
-    _requireUser();
+    await _connect();
     if (!JoinKey.isValid(key)) {
       throw const LiveException(
         LiveError.noSuchKey,
@@ -253,12 +254,28 @@ class LiveMatchService {
   // Helpers
   // ---------------------------------------------------------------------------
 
+  static final _device = DeviceAccount();
+
+  /// This phone's identity, set up quietly the first time it is needed.
+  Future<String> _connect() async {
+    if (_userId == null) {
+      try {
+        await _device.connect();
+      } catch (e) {
+        debugPrint('Could not connect this phone: $e');
+        throw const LiveException(LiveError.network,
+            'Could not connect. Check your internet and try again.');
+      }
+    }
+    return _requireUser();
+  }
+
   String _requireUser() {
     final id = _userId;
     if (id == null) {
       throw const LiveException(
         LiveError.notSignedIn,
-        'Sign in to share or watch a live match.',
+        'This phone is not connected yet. Try again.',
       );
     }
     return id;
@@ -309,7 +326,7 @@ class LiveMatchService {
     if (e.code == 'PGRST301' || (e.message).contains('JWT')) {
       return const LiveException(
         LiveError.notSignedIn,
-        'Your session expired. Sign in again.',
+        'Could not connect this phone. Try again in a moment.',
       );
     }
     return LiveException(LiveError.server, e.message);

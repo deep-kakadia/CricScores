@@ -1095,10 +1095,11 @@ class _TournamentDetailsScreenState extends State<TournamentDetailsScreen>
           for (final p in match.team2.playingXI) {
             allPlayers[p.id] = p;
           }
-          final allBalls = [
-            ...match.innings1Balls,
-            ...match.innings2Balls,
-          ];
+          // A super over is not part of anyone's figures, and once one is
+          // played the main match moves to the regular innings lists.
+          final allBalls = match.isSuperOver
+              ? [...match.regularInnings1Balls, ...match.regularInnings2Balls]
+              : [...match.innings1Balls, ...match.innings2Balls];
           batPerMatch[match.id] = {};
           bowlPerMatch[match.id] = {};
 

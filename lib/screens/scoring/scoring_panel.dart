@@ -16,6 +16,7 @@ import '../../theme/app_theme.dart';
 import '../../utils/match_view.dart';
 import '../../widgets/app_sheet.dart';
 import '../../widgets/match_widgets.dart';
+import '../../widgets/win_bar.dart';
 import '../ground_preview/ground_preview_screen.dart';
 import 'edit_ball_sheet.dart';
 import 'wicket_sheet.dart';
@@ -594,15 +595,17 @@ class _ScoringPanelState extends State<ScoringPanel> {
   Widget build(BuildContext context) {
     final v = _view;
     final last = v.lastOver;
+    final dense = MediaQuery.sizeOf(context).height < 760;
     return Column(
       children: [
         Expanded(
           child: ListView(
-            padding: const EdgeInsets.symmetric(
-                horizontal: AppTheme.gutter, vertical: 10),
+            padding: EdgeInsets.symmetric(
+                horizontal: AppTheme.gutter, vertical: 2),
             children: [
-              AtTheCrease(v),
-              const SizedBox(height: 6),
+              // Short phones keep the over in view instead of a second bowler.
+              AtTheCrease(v, dense: dense),
+              if (!dense) const SizedBox(height: 4),
               OverRow(
                 v.thisOver,
                 showBlanks: true,
@@ -613,8 +616,11 @@ class _ScoringPanelState extends State<ScoringPanel> {
                 }),
               ),
               const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 6),
+                  padding: EdgeInsets.symmetric(vertical: 4),
                   child: Divider()),
+              if (v.first.balls.isNotEmpty) ...[
+                WinBar(v, compact: true),
+              ],
               if (last != null)
                 FactRow('Last over',
                     '${last.balls.map(ballLabel).join(' ')} = ${plural(last.runs, 'run')}'),

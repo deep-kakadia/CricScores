@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
-import '../../providers/auth_provider.dart';
 import '../../providers/match_provider.dart';
 import '../../providers/tournament_provider.dart';
 import '../../services/backup_service.dart';
@@ -155,10 +154,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text('You have ${result.currentVersion}.'),
-              if (result.notes != null && result.notes!.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                Text(result.notes!),
-              ],
               const SizedBox(height: 12),
               const Text(
                 'The download opens in your browser. Android will ask you to '
@@ -193,7 +188,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final auth = context.watch<AuthProvider>();
     final matchProvider = context.watch<MatchProvider>();
 
     return Scaffold(
@@ -203,20 +197,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ListView(
             padding: const EdgeInsets.symmetric(vertical: 8),
             children: [
-              if (auth.status == AuthStatus.signedIn) ...[
-                _SectionHeader('Account'),
-                ListTile(
-                  leading: const Icon(Icons.person_outline_rounded),
-                  title: Text(auth.greetingName),
-                  subtitle: Text('@${auth.user?.username ?? ''}'),
-                ),
-                ListTile(
-                  leading: const Icon(Icons.logout_rounded),
-                  title: const Text('Sign out'),
-                  onTap: () => context.read<AuthProvider>().signOut(),
-                ),
-              ],
-
               _SectionHeader('Appearance'),
               SwitchListTile(
                 secondary: Icon(
