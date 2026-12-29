@@ -74,17 +74,13 @@ class LiveMatchService {
 
   /// Pushes the latest state after a delivery.
   ///
-  /// The snapshot is what viewers render; the ball row is what triggers their
-  /// animations.
+  /// The snapshot is what viewers render; the ball row only triggers their
+  /// animations, so a problem with it must never hold back the score.
   Future<void> pushBall(CricketMatch match, Ball ball) async {
-    _requireUser();
+    await publishMatch(match);
     try {
-      await _client.from(_matchesTable).update({
-        'summary': _summaryOf(match),
-        'is_complete': match.isMatchComplete,
-        'snapshot': match.toMap(),
-      }).eq('id', match.id);
-
+      // `ignoreDuplicates` makes this a plain insert. Scorers may add balls
+      // but not change them, so a normal upsert is refused by the database.
       await _client.from(_ballsTable).upsert({
         'id': ball.id,
         'match_id': match.id,
@@ -92,30 +88,18 @@ class LiveMatchService {
         'over_number': ball.overNumber,
         'ball_number': ball.ballNumber,
         'payload': ball.toMap(),
-      });
-    } on PostgrestException catch (e) {
-      throw _mapPostgrest(e);
+      }, onConflict: 'id', ignoreDuplicates: true);
     } catch (e) {
-      throw LiveException(LiveError.network, 'Could not reach the server. $e');
+      debugPrint('Live ball not sent, score was: $e');
     }
   }
 
   /// Pushes state after something that is not a new delivery — an undo, the
   /// innings break, a penalty.
-  Future<void> pushState(CricketMatch match) async {
-    _requireUser();
-    try {
-      await _client.from(_matchesTable).update({
-        'summary': _summaryOf(match),
-        'is_complete': match.isMatchComplete,
-        'snapshot': match.toMap(),
-      }).eq('id', match.id);
-    } on PostgrestException catch (e) {
-      throw _mapPostgrest(e);
-    } catch (e) {
-      throw LiveException(LiveError.network, 'Could not reach the server. $e');
-    }
-  }
+  ///
+  /// Always creates the row if it is missing: sharing may have been switched on
+  /// with no signal, in which case nothing has reached the server yet.
+  Future<void> pushState(CricketMatch match) => publishMatch(match);
 
   /// Removes a ball that was undone, so a viewer joining later does not replay
   /// a delivery that no longer happened.
@@ -188,7 +172,8 @@ class LiveMatchService {
     }
   }
 
-  /// Reads the current state of a joined match.
+  /// Reads the current state of a joined match. Returns null when the scorer
+  /// has stopped sharing it, and throws when it could not be checked.
   Future<CricketMatch?> fetchMatch(String matchId) async {
     try {
       final row = await _client
@@ -196,11 +181,11 @@ class LiveMatchService {
           .select('snapshot')
           .eq('id', matchId)
           .maybeSingle();
-      if (row == null) return null;
-      return _decodeSnapshot(row['snapshot']);
+      return row == null ? null : _decodeSnapshot(row['snapshot']);
+    } on PostgrestException catch (e) {
+      throw _mapPostgrest(e);
     } catch (e) {
-      debugPrint('fetchMatch failed: $e');
-      return null;
+      throw LiveException(LiveError.network, 'Could not reach the server. $e');
     }
   }
 

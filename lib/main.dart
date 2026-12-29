@@ -31,7 +31,9 @@ import 'screens/tournament/points_table_screen.dart';
 import 'screens/chatbot/chatbot_screen.dart';
 import 'models/match.dart';
 import 'models/player.dart';
+import 'theme/app_colors.dart';
 import 'theme/app_theme.dart';
+import 'theme/palette_scope.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -60,7 +62,10 @@ Future<void> main() async {
     }
   }
 
-  runApp(const CricScoresApp());
+  // Read the saved theme first, so the app never opens in the wrong one.
+  final matches = MatchProvider();
+  await matches.loadPreferences();
+  runApp(CricScoresApp(matches: matches));
 }
 
 /// Shown instead of crashing when a route is pushed without the argument it
@@ -87,20 +92,23 @@ class _MissingArgumentScreen extends StatelessWidget {
 }
 
 class CricScoresApp extends StatelessWidget {
-  const CricScoresApp({super.key});
+  const CricScoresApp({super.key, this.matches});
+
+  final MatchProvider? matches;
 
   @override
   Widget build(BuildContext context) {
     return MultiProvider(
       providers: [
         ChangeNotifierProvider(create: (_) => AuthProvider()),
-        ChangeNotifierProvider(create: (_) => MatchProvider()),
+        ChangeNotifierProvider(create: (_) => matches ?? MatchProvider()),
         ChangeNotifierProvider(create: (_) => TournamentProvider()),
         ChangeNotifierProvider(create: (_) => LanProvider()),
         ChangeNotifierProvider(create: (_) => LiveProvider()),
       ],
       child: Consumer<MatchProvider>(
         builder: (context, matchProvider, _) {
+          AppColors.isDark = matchProvider.isDarkMode;
           return MaterialApp(
             title: 'CricScores',
             debugShowCheckedModeBanner: false,
@@ -108,6 +116,8 @@ class CricScoresApp extends StatelessWidget {
             darkTheme: AppTheme.darkTheme,
             themeMode:
                 matchProvider.isDarkMode ? ThemeMode.dark : ThemeMode.light,
+            themeAnimationDuration: Duration.zero,
+            builder: (context, child) => PaletteScope(child: child!),
             home: const AuthGate(),
             routes: {
               '/home': (context) => const HomeScreen(),

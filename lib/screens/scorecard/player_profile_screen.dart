@@ -2,11 +2,9 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
-import '../../models/ball.dart';
 import '../../models/player.dart';
 import '../../database/database_helper.dart';
 import '../../theme/app_colors.dart';
-import '../../theme/app_theme.dart';
 
 /// Player career stats page with batting, bowling, fielding summaries,
 /// wagon wheel (shot chart), and performance bar chart.
@@ -42,32 +40,21 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> {
     final db = await _db.database;
     final inningsRows = await db.rawQuery('''
       SELECT b.matchId, b.innings,
-        SUM(CASE WHEN b.isLegBye = 0 AND b.isBye = 0 AND b.isWide = 0
-            THEN b.runsScored ELSE 0 END) as runs,
+        SUM(${DatabaseHelper.batterRunsSql}) as runs,
         SUM(CASE WHEN b.isWide = 0 THEN 1 ELSE 0 END) as ballsFaced,
         SUM(CASE WHEN b.baseRuns = 4 AND b.isLegBye = 0 AND b.isBye = 0
             THEN 1 ELSE 0 END) as fours,
         SUM(CASE WHEN b.baseRuns = 6 AND b.isLegBye = 0 AND b.isBye = 0
             THEN 1 ELSE 0 END) as sixes,
         m.createdAt,
-        CASE WHEN m.battingTeamId = (
-          SELECT teamId FROM match_players WHERE matchId = b.matchId AND playerId = ? LIMIT 1
-        ) THEN
-          CASE WHEN b.innings = 1 THEN
-            (SELECT name FROM teams WHERE id = m.team2Id)
-          ELSE
-            (SELECT name FROM teams WHERE id = m.team1Id)
-          END
-        ELSE
-          CASE WHEN b.innings = 1 THEN
-            (SELECT name FROM teams WHERE id = m.team1Id)
-          ELSE
-            (SELECT name FROM teams WHERE id = m.team2Id)
-          END
-        END as opponentName
+        (SELECT t.name FROM teams t
+          WHERE t.id IN (m.team1Id, m.team2Id)
+            AND t.id != (SELECT mp.teamId FROM match_players mp
+                          WHERE mp.matchId = b.matchId AND mp.playerId = ?)
+        ) as opponentName
       FROM balls b
       INNER JOIN matches m ON b.matchId = m.id
-      WHERE b.batsmanId = ? AND b.isWide = 0
+      WHERE b.batsmanId = ? AND b.isWide = 0 AND b.superOverNumber = 0
       GROUP BY b.matchId, b.innings
       ORDER BY m.createdAt DESC
       LIMIT 10
@@ -104,9 +91,6 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-
     return Scaffold(
       appBar: AppBar(
         title: Text(player.name),
@@ -238,9 +222,6 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> {
           children: [
             Row(
               children: [
-                const Icon(Icons.sports_cricket_rounded,
-                    size: 18, color: AppColors.primary),
-                const SizedBox(width: 8),
                 Text(
                   'Batting',
                   style: theme.textTheme.titleSmall?.copyWith(
@@ -263,10 +244,8 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> {
                 _buildStatTile(context, 'HS', '$hs'),
                 _buildStatTile(context, '50s', '$fifties'),
                 _buildStatTile(context, '100s', '$hundreds'),
-                _buildStatTile(context, '4s', '$fours',
-                    valueColor: AppColors.four),
-                _buildStatTile(context, '6s', '$sixes',
-                    valueColor: AppColors.six),
+                _buildStatTile(context, '4s', '$fours'),
+                _buildStatTile(context, '6s', '$sixes'),
               ],
             ),
           ],
@@ -304,9 +283,6 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> {
           children: [
             Row(
               children: [
-                const Icon(Icons.sports_rounded,
-                    size: 18, color: AppColors.wicket),
-                const SizedBox(width: 8),
                 Text(
                   'Bowling',
                   style: theme.textTheme.titleSmall?.copyWith(
@@ -361,9 +337,6 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> {
           children: [
             Row(
               children: [
-                const Icon(Icons.catching_pokemon_rounded,
-                    size: 18, color: AppColors.success),
-                const SizedBox(width: 8),
                 Text(
                   'Fielding',
                   style: theme.textTheme.titleSmall?.copyWith(
@@ -397,8 +370,12 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
+    // Fill the row: four across, or three on a narrow phone.
+    final screen = MediaQuery.sizeOf(context).width;
+    final across = screen < 360 ? 3 : 4;
+
     return Container(
-      width: 80,
+      width: ((screen - 54 - 8 * (across - 1)) / across).floorToDouble(),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
       decoration: BoxDecoration(
         color: isDark ? AppColors.cardDarkElevated : AppColors.cardLightElevated,
@@ -445,9 +422,6 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> {
           children: [
             Row(
               children: [
-                const Icon(Icons.radar_rounded,
-                    size: 18, color: AppColors.primary),
-                const SizedBox(width: 8),
                 Text(
                   'Wagon Wheel',
                   style: theme.textTheme.titleSmall?.copyWith(
@@ -528,9 +502,6 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> {
           children: [
             Row(
               children: [
-                const Icon(Icons.bar_chart_rounded,
-                    size: 18, color: AppColors.primary),
-                const SizedBox(width: 8),
                 Text(
                   'Recent Performance',
                   style: theme.textTheme.titleSmall?.copyWith(

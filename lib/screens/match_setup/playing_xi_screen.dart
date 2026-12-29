@@ -209,13 +209,16 @@ class _PlayingXIScreenState extends State<PlayingXIScreen>
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Select Playing XI'),
-        bottom: TabBar(
+        title: const Text('Choose players'),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(kTextTabBarHeight),
+          child: Material(color: AppColors.card, child: TabBar(
           controller: _tabController,
           tabs: [
             Tab(text: _team1.name),
             Tab(text: _team2.name),
           ],
+        )),
         ),
       ),
       body: Column(
@@ -282,7 +285,7 @@ class _PlayingXIScreenState extends State<PlayingXIScreen>
                   width: double.infinity,
                   child: ElevatedButton(
                     onPressed: _confirmSelection,
-                    child: const Text('Confirm & Proceed to Toss'),
+                    child: const Text('Continue to toss'),
                   ),
                 ),
               ],

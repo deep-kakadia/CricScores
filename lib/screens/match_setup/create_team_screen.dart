@@ -4,7 +4,6 @@ import '../../database/database_helper.dart';
 import '../../models/player.dart';
 import '../../models/team.dart';
 import '../../theme/app_colors.dart';
-import '../../theme/app_theme.dart';
 
 /// Screen for creating a new team or editing an existing one.
 ///
@@ -26,6 +25,9 @@ class _CreateTeamScreenState extends State<CreateTeamScreen> {
   final _db = DatabaseHelper.instance;
 
   final List<TextEditingController> _playerControllers = [];
+
+  /// The saved player each box started with, when editing a team.
+  final Map<TextEditingController, Player> _existing = {};
   List<Team> _existingTeams = [];
   bool _showExistingTeams = false;
   bool _isSaving = false;
@@ -37,7 +39,9 @@ class _CreateTeamScreenState extends State<CreateTeamScreen> {
     if (widget.initialTeam != null) {
       _teamNameController.text = widget.initialTeam!.name;
       for (final player in widget.initialTeam!.squad) {
-        _playerControllers.add(TextEditingController(text: player.name));
+        final box = TextEditingController(text: player.name);
+        _playerControllers.add(box);
+        _existing[box] = player;
       }
     } else {
       // Start with 5 empty player fields
@@ -87,6 +91,7 @@ class _CreateTeamScreenState extends State<CreateTeamScreen> {
       return;
     }
     setState(() {
+      _existing.remove(_playerControllers[index]);
       _playerControllers[index].dispose();
       _playerControllers.removeAt(index);
     });
@@ -118,9 +123,19 @@ class _CreateTeamScreenState extends State<CreateTeamScreen> {
         // Edit mode - update existing team
         final team = widget.initialTeam!;
         team.name = teamName;
-        team.squad = playerNames
-            .map((name) => Player(name: name, teamId: team.id))
-            .toList();
+        // Keep each player's identity, so their past matches and career
+        // figures stay with them, even if the name was corrected.
+        team.squad = [
+          for (final c in _playerControllers)
+            if (c.text.trim().isNotEmpty)
+              (_existing[c] ?? Player(name: c.text.trim(), teamId: team.id))
+                ..name = c.text.trim(),
+        ];
+        final kept = {for (final p in team.squad) p.id};
+        team.playingXI =
+            team.playingXI.where((p) => kept.contains(p.id)).toList();
+        if (!kept.contains(team.twelfthMan?.id)) team.twelfthMan = null;
+        team.bench = team.bench?.where((p) => kept.contains(p.id)).toList();
         await _db.updateTeam(team);
         if (mounted) Navigator.pop(context, team);
       } else {
@@ -172,17 +187,13 @@ class _CreateTeamScreenState extends State<CreateTeamScreen> {
         ),
         actions: [
           if (widget.initialTeam == null)
-            TextButton.icon(
-              onPressed: () {
-                setState(() => _showExistingTeams = !_showExistingTeams);
-              },
-              icon: Icon(
-                _showExistingTeams
-                    ? Icons.edit_rounded
-                    : Icons.list_rounded,
-              ),
-              label: Text(_showExistingTeams ? 'Create New' : 'Existing'),
+            TextButton(
+              style: TextButton.styleFrom(foregroundColor: Colors.white),
+              onPressed: () =>
+                  setState(() => _showExistingTeams = !_showExistingTeams),
+              child: Text(_showExistingTeams ? 'New team' : 'My teams'),
             ),
+          const SizedBox(width: 8),
         ],
       ),
       body: _showExistingTeams

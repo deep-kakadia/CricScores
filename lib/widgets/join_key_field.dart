@@ -1,5 +1,3 @@
-import 'dart:ui' show FontFeature;
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -112,7 +110,6 @@ class _JoinKeyFieldState extends State<JoinKeyField> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
     final hasError = widget.errorText != null;
 
     return Column(
@@ -129,7 +126,6 @@ class _JoinKeyFieldState extends State<JoinKeyField> {
                 autofocus: widget.autofocus,
                 textInputAction: TextInputAction.next,
                 hasError: hasError,
-                isDark: isDark,
               ),
             ),
             // The fixed separator. Always visible, including before anything
@@ -140,9 +136,7 @@ class _JoinKeyFieldState extends State<JoinKeyField> {
                 '-',
                 style: theme.textTheme.headlineSmall?.copyWith(
                   fontWeight: FontWeight.w700,
-                  color: isDark
-                      ? AppColors.textSecondaryDark
-                      : AppColors.textSecondaryLight,
+                  color: AppColors.textSecondary,
                 ),
               ),
             ),
@@ -154,7 +148,6 @@ class _JoinKeyFieldState extends State<JoinKeyField> {
                 autofocus: false,
                 textInputAction: TextInputAction.done,
                 hasError: hasError,
-                isDark: isDark,
               ),
             ),
           ],
@@ -164,7 +157,7 @@ class _JoinKeyFieldState extends State<JoinKeyField> {
             padding: const EdgeInsets.only(top: 10),
             child: Row(
               children: [
-                const Icon(Icons.error_outline_rounded,
+                Icon(Icons.error_outline_rounded,
                     size: 16, color: AppColors.wicket),
                 const SizedBox(width: 6),
                 Expanded(
@@ -188,7 +181,6 @@ class _JoinKeyFieldState extends State<JoinKeyField> {
     required bool autofocus,
     required TextInputAction textInputAction,
     required bool hasError,
-    required bool isDark,
   }) {
     return TextField(
       controller: controller,
@@ -220,20 +212,18 @@ class _JoinKeyFieldState extends State<JoinKeyField> {
         hintText: '••••',
         hintStyle: TextStyle(
           letterSpacing: 8,
-          color: isDark
-              ? AppColors.textTertiaryDark
-              : AppColors.textTertiaryLight,
+          color: AppColors.outline,
         ),
         contentPadding: const EdgeInsets.symmetric(vertical: 14),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(10),
           borderSide: BorderSide(
-            color: hasError ? AppColors.wicket : AppColors.dividerDark,
-            width: 1.4,
+            color: hasError ? AppColors.wicket : AppColors.outline,
+            width: 1,
           ),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(10),
           borderSide: BorderSide(
             color: hasError ? AppColors.wicket : AppColors.primary,
             width: 2,

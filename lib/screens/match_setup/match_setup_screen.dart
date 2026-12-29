@@ -8,6 +8,7 @@ import '../../models/tournament.dart';
 import '../../providers/tournament_provider.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/option_tile.dart';
 import 'create_team_screen.dart';
 
 /// Step-by-step match setup wizard using a PageView.
@@ -47,7 +48,7 @@ class _MatchSetupScreenState extends State<MatchSetupScreen> {
   // -- Step 4: Rules --
   int _totalOvers = 20;
   int _playersPerTeam = 11;
-  bool _extrasEnabled = false;
+  bool _extrasEnabled = true;
   bool _hitBoxEnabled = false;
   bool _powerOverEnabled = false;
   int _powerOverCount = 1;
@@ -188,20 +189,10 @@ class _MatchSetupScreenState extends State<MatchSetupScreen> {
       },
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Match Setup'),
+          title: const Text('New match'),
           leading: IconButton(
             icon: const Icon(Icons.arrow_back_rounded),
             onPressed: _back,
-          ),
-          bottom: PreferredSize(
-            preferredSize: const Size.fromHeight(4),
-            child: LinearProgressIndicator(
-              value: (_currentStep + 1) / _totalSteps,
-              backgroundColor: theme.colorScheme.surfaceContainerHighest,
-              valueColor: AlwaysStoppedAnimation<Color>(
-                  theme.colorScheme.primary),
-              minHeight: 4,
-            ),
           ),
         ),
         body: Column(
@@ -218,12 +209,9 @@ class _MatchSetupScreenState extends State<MatchSetupScreen> {
                       margin: const EdgeInsets.symmetric(horizontal: 2),
                       height: 4,
                       decoration: BoxDecoration(
-                        color: isDone
-                            ? theme.colorScheme.primary
-                            : isActive
-                                ? theme.colorScheme.primary
-                                    .withValues(alpha: 0.5)
-                                : theme.colorScheme.surfaceContainerHighest,
+                        color: isDone || isActive
+                            ? AppColors.primary
+                            : AppColors.divider,
                         borderRadius: BorderRadius.circular(2),
                       ),
                     ),
@@ -286,7 +274,7 @@ class _MatchSetupScreenState extends State<MatchSetupScreen> {
                   ? _proceedToPlayingXI
                   : _next,
               child: Text(
-                _currentStep == _totalSteps - 1 ? 'Select Playing XI' : 'Next',
+                _currentStep == _totalSteps - 1 ? 'Choose players' : 'Next',
               ),
             ),
           ),
@@ -306,34 +294,29 @@ class _MatchSetupScreenState extends State<MatchSetupScreen> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Text('Match Type', style: theme.textTheme.headlineSmall),
-        const SizedBox(height: 4),
-        Text('Choose the type of match',
-            style: theme.textTheme.bodySmall),
+        Text('What kind of match?', style: theme.textTheme.titleLarge),
         const SizedBox(height: 20),
 
-        _SelectionCard(
-          icon: Icons.sports_cricket_rounded,
-          title: 'Random Match',
-          subtitle: 'A quick friendly match between two teams',
-          isSelected: _matchType == MatchType.random,
+        OptionTile(
+          title: 'Friendly match',
+          subtitle: 'A one-off match between two teams',
+          selected: _matchType == MatchType.random,
           onTap: () => setState(() {
             _matchType = MatchType.random;
             _selectedTournament = null;
           }),
         ),
         const SizedBox(height: 12),
-        _SelectionCard(
-          icon: Icons.emoji_events_rounded,
-          title: 'Tournament Match',
-          subtitle: 'Part of an ongoing tournament',
-          isSelected: _matchType == MatchType.tournament,
+        OptionTile(
+          title: 'Tournament match',
+          subtitle: 'Counts towards a tournament',
+          selected: _matchType == MatchType.tournament,
           onTap: () => setState(() => _matchType = MatchType.tournament),
         ),
 
         if (_matchType == MatchType.tournament) ...[
           const SizedBox(height: 20),
-          Text('Select Tournament', style: theme.textTheme.titleMedium),
+          Text('Which tournament?', style: theme.textTheme.titleMedium),
           const SizedBox(height: 8),
           if (tournaments.isEmpty)
             Card(
@@ -347,7 +330,7 @@ class _MatchSetupScreenState extends State<MatchSetupScreen> {
                     OutlinedButton(
                       onPressed: () => Navigator.pushNamed(
                           context, '/create-tournament'),
-                      child: const Text('Create Tournament'),
+                      child: const Text('New tournament'),
                     ),
                   ],
                 ),
@@ -384,17 +367,13 @@ class _MatchSetupScreenState extends State<MatchSetupScreen> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Text('Ground Type', style: theme.textTheme.headlineSmall),
-        const SizedBox(height: 4),
-        Text('Select the playing ground type',
-            style: theme.textTheme.bodySmall),
+        Text('Where are you playing?', style: theme.textTheme.titleLarge),
         const SizedBox(height: 20),
 
-        _GroundTypeCard(
-          title: 'Cricket Ground',
-          subtitle: 'Standard circular cricket ground',
-          icon: Icons.circle_outlined,
-          isSelected: _groundType == GroundType.normal,
+        OptionTile(
+          title: 'Cricket ground',
+          subtitle: 'A normal open ground',
+          selected: _groundType == GroundType.normal,
           onTap: () => setState(() {
             _groundType = GroundType.normal;
             _hitBoxEnabled = false;
@@ -402,11 +381,10 @@ class _MatchSetupScreenState extends State<MatchSetupScreen> {
           }),
         ),
         const SizedBox(height: 12),
-        _GroundTypeCard(
-          title: 'Turf / Box Cricket',
-          subtitle: 'Rectangular turf or box cricket format',
-          icon: Icons.rectangle_outlined,
-          isSelected: _groundType == GroundType.turf,
+        OptionTile(
+          title: 'Turf or box cricket',
+          subtitle: 'A netted or walled pitch',
+          selected: _groundType == GroundType.turf,
           onTap: () => setState(() => _groundType = GroundType.turf),
         ),
       ],
@@ -421,10 +399,7 @@ class _MatchSetupScreenState extends State<MatchSetupScreen> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Text('Select Teams', style: theme.textTheme.headlineSmall),
-        const SizedBox(height: 4),
-        Text('Choose the two teams for this match',
-            style: theme.textTheme.bodySmall),
+        Text('Who is playing?', style: theme.textTheme.titleLarge),
         const SizedBox(height: 20),
 
         // Team 1
@@ -436,24 +411,6 @@ class _MatchSetupScreenState extends State<MatchSetupScreen> {
           onTeamSelected: (team) => setState(() => _team1 = team),
           onClearTeam: () => setState(() => _team1 = null),
           onCreateTeam: () => _openCreateTeam(1),
-        ),
-        const SizedBox(height: 16),
-
-        Center(
-          child: Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.primary.withValues(alpha: 0.1),
-              shape: BoxShape.circle,
-            ),
-            child: Text(
-              'VS',
-              style: theme.textTheme.titleMedium?.copyWith(
-                color: theme.colorScheme.primary,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
         ),
         const SizedBox(height: 16),
 
@@ -499,17 +456,14 @@ class _MatchSetupScreenState extends State<MatchSetupScreen> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Text('Match Rules', style: theme.textTheme.headlineSmall),
-        const SizedBox(height: 4),
-        Text('Configure the match settings',
-            style: theme.textTheme.bodySmall),
+        Text('Match rules', style: theme.textTheme.titleLarge),
         const SizedBox(height: 20),
 
         // Overs
         TextFormField(
           controller: _oversController,
           decoration: const InputDecoration(
-            labelText: 'Total Overs',
+            labelText: 'Overs per side',
             hintText: '1 - 50',
             prefixIcon: Icon(Icons.repeat_rounded),
           ),
@@ -524,8 +478,7 @@ class _MatchSetupScreenState extends State<MatchSetupScreen> {
         // Players per team - free number input
         _buildTextField(
           theme,
-          title: 'Players per Team',
-          icon: Icons.group_rounded,
+          title: 'Players per team',
           initialValue: '$_playersPerTeam',
           keyboardType: TextInputType.number,
           hint: 'e.g. 7, 9, 11, 12...',
@@ -541,9 +494,8 @@ class _MatchSetupScreenState extends State<MatchSetupScreen> {
         // Extra runs toggle
         _buildSwitchTile(
           theme,
-          title: 'Extra Runs',
-          subtitle: 'Wide, No Ball, Leg Bye, Bye',
-          icon: Icons.add_circle_outline_rounded,
+          title: 'Count extras',
+          subtitle: 'Wides, no balls, byes and leg byes',
           value: _extrasEnabled,
           onChanged: (val) => setState(() => _extrasEnabled = val),
         ),
@@ -552,17 +504,15 @@ class _MatchSetupScreenState extends State<MatchSetupScreen> {
         if (isTurf) ...[
           _buildSwitchTile(
             theme,
-            title: 'Hit Box',
+            title: 'Hit box',
             subtitle: 'Bonus runs for hitting the box',
-            icon: Icons.crop_square_rounded,
             value: _hitBoxEnabled,
             onChanged: (val) => setState(() => _hitBoxEnabled = val),
           ),
           _buildSwitchTile(
             theme,
-            title: 'Power Over',
-            subtitle: 'Designated overs with scoring bonuses',
-            icon: Icons.flash_on_rounded,
+            title: 'Power over',
+            subtitle: 'Bonus runs in chosen overs',
             value: _powerOverEnabled,
             onChanged: (val) => setState(() => _powerOverEnabled = val),
           ),
@@ -571,8 +521,7 @@ class _MatchSetupScreenState extends State<MatchSetupScreen> {
               padding: const EdgeInsets.only(left: 48),
               child: _buildDropdownTile(
                 theme,
-                title: 'Power Over Count',
-                icon: Icons.looks_one_rounded,
+                title: 'Power overs per side',
                 value: _powerOverCount,
                 items: [1, 2],
                 onChanged: (val) =>
@@ -583,9 +532,8 @@ class _MatchSetupScreenState extends State<MatchSetupScreen> {
 
         _buildSwitchTile(
           theme,
-          title: 'Bowler Over Limit',
-          subtitle: 'Restrict maximum overs per bowler',
-          icon: Icons.block_rounded,
+          title: 'Limit overs per bowler',
+          subtitle: 'One bowler can only bowl so many',
           value: _bowlerLimitEnabled,
           onChanged: (val) => setState(() => _bowlerLimitEnabled = val),
         ),
@@ -595,7 +543,7 @@ class _MatchSetupScreenState extends State<MatchSetupScreen> {
             child: TextFormField(
               controller: _bowlerLimitController,
               decoration: const InputDecoration(
-                labelText: 'Max Overs per Bowler',
+                labelText: 'Most overs per bowler',
                 hintText: 'e.g. 4',
                 prefixIcon: Icon(Icons.sports_rounded),
               ),
@@ -609,18 +557,16 @@ class _MatchSetupScreenState extends State<MatchSetupScreen> {
 
         _buildSwitchTile(
           theme,
-          title: 'Last Man Standing',
-          subtitle: 'Last batsman can continue batting alone',
-          icon: Icons.person_rounded,
+          title: 'Last batter bats alone',
+          subtitle: 'Carry on when only one is left',
           value: _lastManStanding,
           onChanged: (val) => setState(() => _lastManStanding = val),
         ),
 
         _buildSwitchTile(
           theme,
-          title: 'Super Over on Tie',
-          subtitle: 'Play a super over if the match ties',
-          icon: Icons.sports_score_rounded,
+          title: 'Super over if tied',
+          subtitle: 'Decide a tie with one over each',
           value: _superOverEnabled,
           onChanged: (val) => setState(() => _superOverEnabled = val),
         ),
@@ -632,7 +578,6 @@ class _MatchSetupScreenState extends State<MatchSetupScreen> {
     ThemeData theme, {
     required String title,
     required String subtitle,
-    required IconData icon,
     required bool value,
     required ValueChanged<bool> onChanged,
   }) {
@@ -642,7 +587,6 @@ class _MatchSetupScreenState extends State<MatchSetupScreen> {
         title: Text(title, style: theme.textTheme.titleSmall),
         subtitle:
             Text(subtitle, style: theme.textTheme.bodySmall),
-        secondary: Icon(icon, color: theme.colorScheme.primary),
         value: value,
         onChanged: onChanged,
         shape: RoundedRectangleBorder(
@@ -655,7 +599,6 @@ class _MatchSetupScreenState extends State<MatchSetupScreen> {
   Widget _buildDropdownTile<T>(
     ThemeData theme, {
     required String title,
-    required IconData icon,
     required T value,
     required List<T> items,
     required ValueChanged<T?> onChanged,
@@ -663,7 +606,6 @@ class _MatchSetupScreenState extends State<MatchSetupScreen> {
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       child: ListTile(
-        leading: Icon(icon, color: theme.colorScheme.primary),
         title: Text(title, style: theme.textTheme.titleSmall),
         trailing: DropdownButton<T>(
           value: value,
@@ -686,7 +628,6 @@ class _MatchSetupScreenState extends State<MatchSetupScreen> {
   Widget _buildTextField(
     ThemeData theme, {
     required String title,
-    required IconData icon,
     required String initialValue,
     required TextInputType keyboardType,
     required String hint,
@@ -695,7 +636,6 @@ class _MatchSetupScreenState extends State<MatchSetupScreen> {
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       child: ListTile(
-        leading: Icon(icon, color: theme.colorScheme.primary),
         title: Text(title, style: theme.textTheme.titleSmall),
         trailing: SizedBox(
           width: 80,
@@ -729,55 +669,52 @@ class _MatchSetupScreenState extends State<MatchSetupScreen> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Text('Review', style: theme.textTheme.headlineSmall),
-        const SizedBox(height: 4),
-        Text('Confirm your match settings',
-            style: theme.textTheme.bodySmall),
+        Text('Check and continue', style: theme.textTheme.titleLarge),
         const SizedBox(height: 20),
 
         _ReviewItem(
-            label: 'Match Type',
+            label: 'Match',
             value: _matchType == MatchType.random
-                ? 'Random Match'
-                : 'Tournament Match'),
+                ? 'Friendly'
+                : 'Tournament'),
         if (_selectedTournament != null)
           _ReviewItem(
               label: 'Tournament', value: _selectedTournament!.name),
         _ReviewItem(
-            label: 'Ground Type',
+            label: 'Ground',
             value: _groundType == GroundType.normal
-                ? 'Cricket Ground'
-                : 'Turf / Box Cricket'),
+                ? 'Cricket ground'
+                : 'Turf or box cricket'),
         _ReviewItem(
             label: 'Team 1', value: _team1?.name ?? 'Not selected'),
         _ReviewItem(
             label: 'Team 2', value: _team2?.name ?? 'Not selected'),
         const Divider(height: 24),
-        _ReviewItem(label: 'Total Overs', value: '$_totalOvers'),
+        _ReviewItem(label: 'Overs per side', value: '$_totalOvers'),
         _ReviewItem(
-            label: 'Players per Team', value: '$_playersPerTeam'),
+            label: 'Players per team', value: '$_playersPerTeam'),
         _ReviewItem(
-            label: 'Extra Runs', value: _extrasEnabled ? 'ON' : 'OFF'),
+            label: 'Count extras', value: _extrasEnabled ? 'Yes' : 'No'),
         if (_groundType == GroundType.turf) ...[
           _ReviewItem(
-              label: 'Hit Box', value: _hitBoxEnabled ? 'ON' : 'OFF'),
+              label: 'Hit box', value: _hitBoxEnabled ? 'Yes' : 'No'),
           _ReviewItem(
-              label: 'Power Over',
+              label: 'Power over',
               value: _powerOverEnabled
-                  ? 'ON ($_powerOverCount)'
-                  : 'OFF'),
+                  ? '$_powerOverCount'
+                  : 'No'),
         ],
         _ReviewItem(
-            label: 'Bowler Limit',
+            label: 'Overs per bowler',
             value: _bowlerLimitEnabled
-                ? 'ON ($_maxOversPerBowler overs)'
-                : 'OFF'),
+                ? '$_maxOversPerBowler at most'
+                : 'No limit'),
         _ReviewItem(
-            label: 'Last Man Standing',
-            value: _lastManStanding ? 'ON' : 'OFF'),
+            label: 'Last batter bats alone',
+            value: _lastManStanding ? 'Yes' : 'No'),
         _ReviewItem(
-            label: 'Super Over on Tie',
-            value: _superOverEnabled ? 'ON' : 'OFF'),
+            label: 'Super over if tied',
+            value: _superOverEnabled ? 'Yes' : 'No'),
       ],
     );
   }
@@ -786,166 +723,6 @@ class _MatchSetupScreenState extends State<MatchSetupScreen> {
 // =============================================================================
 // Supporting Widgets
 // =============================================================================
-
-class _SelectionCard extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final bool isSelected;
-  final VoidCallback onTap;
-
-  const _SelectionCard({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.isSelected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
-    return Material(
-      borderRadius: AppTheme.cardBorderRadius,
-      clipBehavior: Clip.antiAlias,
-      color: isSelected
-          ? colorScheme.primary.withValues(alpha: 0.12)
-          : theme.cardColor,
-      child: InkWell(
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            borderRadius: AppTheme.cardBorderRadius,
-            border: Border.all(
-              color: isSelected
-                  ? colorScheme.primary
-                  : theme.dividerTheme.color ?? Colors.transparent,
-              width: isSelected ? 2 : 1,
-            ),
-          ),
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: isSelected
-                      ? colorScheme.primary.withValues(alpha: 0.15)
-                      : colorScheme.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(
-                  icon,
-                  size: 28,
-                  color: isSelected
-                      ? colorScheme.primary
-                      : colorScheme.onSurface.withValues(alpha: 0.6),
-                ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title, style: theme.textTheme.titleMedium),
-                    const SizedBox(height: 4),
-                    Text(subtitle, style: theme.textTheme.bodySmall),
-                  ],
-                ),
-              ),
-              if (isSelected)
-                Icon(Icons.check_circle_rounded,
-                    color: colorScheme.primary),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _GroundTypeCard extends StatelessWidget {
-  final String title;
-  final String subtitle;
-  final IconData icon;
-  final bool isSelected;
-  final VoidCallback onTap;
-
-  const _GroundTypeCard({
-    required this.title,
-    required this.subtitle,
-    required this.icon,
-    required this.isSelected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
-    return Material(
-      borderRadius: AppTheme.cardBorderRadius,
-      clipBehavior: Clip.antiAlias,
-      color: isSelected
-          ? colorScheme.primary.withValues(alpha: 0.12)
-          : theme.cardColor,
-      child: InkWell(
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            borderRadius: AppTheme.cardBorderRadius,
-            border: Border.all(
-              color: isSelected
-                  ? colorScheme.primary
-                  : theme.dividerTheme.color ?? Colors.transparent,
-              width: isSelected ? 2 : 1,
-            ),
-          ),
-          child: Row(
-            children: [
-              // Ground preview
-              Container(
-                width: 64,
-                height: 64,
-                decoration: BoxDecoration(
-                  color: isSelected
-                      ? colorScheme.primary.withValues(alpha: 0.15)
-                      : colorScheme.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(
-                  icon,
-                  size: 36,
-                  color: isSelected
-                      ? colorScheme.primary
-                      : colorScheme.onSurface.withValues(alpha: 0.5),
-                ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title, style: theme.textTheme.titleMedium),
-                    const SizedBox(height: 4),
-                    Text(subtitle, style: theme.textTheme.bodySmall),
-                  ],
-                ),
-              ),
-              if (isSelected)
-                Icon(Icons.check_circle_rounded,
-                    color: colorScheme.primary),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
 
 class _TeamSelector extends StatelessWidget {
   final String label;
@@ -1033,6 +810,7 @@ class _TeamSelector extends StatelessWidget {
               // Team selection dropdown
               if (existingTeams.isNotEmpty)
                 DropdownButtonFormField<String>(
+                  isExpanded: true,
                   decoration: const InputDecoration(
                     hintText: 'Select a team',
                     prefixIcon: Icon(Icons.group_rounded),
@@ -1057,7 +835,7 @@ class _TeamSelector extends StatelessWidget {
                 child: OutlinedButton.icon(
                   onPressed: onCreateTeam,
                   icon: const Icon(Icons.add_rounded, size: 20),
-                  label: const Text('Create New Team'),
+                  label: const Text('New team'),
                 ),
               ),
             ],
@@ -1080,14 +858,12 @@ class _ReviewItem extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text(label, style: theme.textTheme.bodyMedium),
-          Text(
-            value,
-            style: theme.textTheme.titleSmall?.copyWith(
-              color: theme.colorScheme.primary,
-            ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Text(value,
+                textAlign: TextAlign.right, style: theme.textTheme.titleSmall),
           ),
         ],
       ),

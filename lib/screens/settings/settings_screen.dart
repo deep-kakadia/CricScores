@@ -206,10 +206,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               if (auth.status == AuthStatus.signedIn) ...[
                 _SectionHeader('Account'),
                 ListTile(
-                  leading: const CircleAvatar(
-                    backgroundColor: AppColors.accent,
-                    child: Icon(Icons.person, color: AppColors.primaryDark),
-                  ),
+                  leading: const Icon(Icons.person_outline_rounded),
                   title: Text(auth.greetingName),
                   subtitle: Text('@${auth.user?.username ?? ''}'),
                 ),
@@ -233,6 +230,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
 
               _SectionHeader('Your data'),
+              ListTile(
+                leading: const Icon(Icons.query_stats_rounded),
+                title: const Text('Ask about your stats'),
+                subtitle: const Text('Top scorers, best bowlers, comparisons'),
+                onTap: () => Navigator.pushNamed(context, '/chatbot'),
+              ),
               ListTile(
                 leading: const Icon(Icons.backup_rounded),
                 title: const Text('Back up everything'),
@@ -286,12 +289,8 @@ class _SectionHeader extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 20, 16, 6),
       child: Text(
-        title.toUpperCase(),
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              color: AppColors.primary,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 1,
-            ),
+        title,
+        style: Theme.of(context).textTheme.titleMedium,
       ),
     );
   }

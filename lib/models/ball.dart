@@ -75,6 +75,61 @@ class Ball {
   })  : id = id ?? const Uuid().v4(),
         timestamp = timestamp ?? DateTime.now();
 
+  // ---------------------------------------------------------------------------
+  // Who gets credited with what. Every scorecard, chart and career total reads
+  // these, so the rules live in one place.
+  // ---------------------------------------------------------------------------
+
+  /// Counts towards the six balls of an over.
+  bool get isLegal => !isWide && !isNoBall;
+
+  bool get _isByeOfAnyKind => isBye || isLegBye;
+
+  /// A batter faces everything except a wide. A no-ball does count as faced.
+  bool get isFaced => !isWide;
+
+  /// The one-run penalty for a no-ball. Zero when extras are switched off.
+  int get noBallPenalty => isNoBall && runsScored > 0 ? 1 : 0;
+
+  /// Runs credited to the batter.
+  int get batterRuns =>
+      isWide || _isByeOfAnyKind ? 0 : runsScored - noBallPenalty;
+
+  bool get isFour => batterRuns > 0 && baseRuns == 4;
+  bool get isSix => batterRuns > 0 && baseRuns == 6;
+
+  /// Runs charged to the bowler: everything except byes and leg byes.
+  int get bowlerRuns => _isByeOfAnyKind ? noBallPenalty : runsScored;
+
+  int get wideRuns => isWide ? runsScored : 0;
+  int get byeRuns => isBye ? runsScored - noBallPenalty : 0;
+  int get legByeRuns => isLegBye ? runsScored - noBallPenalty : 0;
+  int get extraRuns => runsScored - batterRuns;
+
+  /// Run outs and retirements are not credited to the bowler.
+  bool get isBowlerWicket =>
+      isWicket &&
+      wicketType != WicketType.runOut &&
+      wicketType != WicketType.retiredHurt &&
+      wicketType != WicketType.retiredOut;
+
+  /// Whoever was dismissed on this ball, if anyone.
+  String? get dismissedId => isWicket ? (outBatsmanId ?? batsmanId) : null;
+
+  /// The same delivery with no dismissal on it.
+  Ball withoutWicket() {
+    final map = toMap()
+      ..addAll({
+        'isWicket': 0,
+        'wicketType': null,
+        'outBatsmanId': null,
+        'caughtById': null,
+        'runOutById': null,
+        'newBatsmanId': null,
+      });
+    return Ball.fromMap(map);
+  }
+
   Ball copyWith({
     String? id,
     String? matchId,

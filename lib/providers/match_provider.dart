@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/ball.dart';
 import '../models/match.dart';
 import '../models/player.dart';
@@ -13,7 +16,7 @@ class MatchProvider extends ChangeNotifier {
 
   CricketMatch? _currentMatch;
   List<CricketMatch> _matches = [];
-  bool _isDarkMode = true;
+  bool _isDarkMode = false;
 
   // Tracks whether the next delivery is a free hit (set after a no-ball).
   bool _nextBallIsFreeHit = false;
@@ -147,7 +150,8 @@ class MatchProvider extends ChangeNotifier {
     _currentMatch!.battedFirstTeamId ??= match.battingTeam?.id;
     // Every match gets a join key at creation, so it can be shared before a
     // ball is bowled rather than only once scoring starts.
-    _currentMatch!.joinKey ??=
+    // A fixture already has one, which may have been handed out, so keep it.
+    _currentMatch!.joinKey ??= (await _db.getMatch(match.id))?.joinKey ??
         JoinKey.generateUnique(await _db.getUsedJoinKeys());
     _nextBallIsFreeHit = false;
     _lastOverBowlerId = null;
@@ -170,9 +174,9 @@ class MatchProvider extends ChangeNotifier {
     }
 
     await _db.insertMatch(_currentMatch!);
-    if (!_matches.any((m) => m.id == match.id)) {
-      _matches.insert(0, _currentMatch!);
-    }
+    _matches
+      ..removeWhere((m) => m.id == match.id)
+      ..insert(0, _currentMatch!);
     notifyListeners();
   }
 
@@ -200,6 +204,10 @@ class MatchProvider extends ChangeNotifier {
     // Nothing more can be scored once the match is decided; without this a
     // stray tap after the winning run could push the score past the result.
     if (match.isMatchComplete) return;
+    // Nor once this innings is over: the scorer must start the next one first.
+    final inningsStatus =
+        match.currentInnings == 1 ? match.innings1Status : match.innings2Status;
+    if (inningsStatus == InningsStatus.completed) return;
     final config = match.config;
 
     // Determine if this delivery is an extra.
@@ -226,73 +234,18 @@ class MatchProvider extends ChangeNotifier {
       innings: match.currentInnings,
     );
 
-    // 2. Validate wicket on free hit -- only run-out is allowed.
-    if (recorded.isFreeHit && recorded.isWicket) {
-      if (recorded.wicketType != null &&
-          !RuleEngine.isWicketValidOnFreeHit(recorded.wicketType!)) {
-        // Wicket is invalid on free hit -- treat as normal delivery, no wicket.
-        recorded = recorded.copyWith(
-          isWicket: false,
-          wicketType: null,
-          outBatsmanId: null,
-          caughtById: null,
-          runOutById: null,
-        );
-      }
+    // 2. Drop a dismissal the Laws do not allow on this kind of delivery.
+    if (recorded.isWicket && !RuleEngine.isWicketAllowed(recorded)) {
+      recorded = recorded.withoutWicket();
     }
 
     // Determine if the ball is legal.
     final bool isLegal = RuleEngine.isLegalBall(recorded);
 
-    // 3. Update batsman stats.
+    // 3-4. Batter and bowler figures.
     final Player? batsman = _findPlayerById(recorded.batsmanId);
-    if (batsman != null) {
-      if (recorded.isWide) {
-        // Wide: batsman gets nothing, doesn't face ball
-      } else if (recorded.isLegBye || recorded.isBye) {
-        // Bye/LegBye: runs go to extras, batsman gets 0 runs but faces the ball
-        batsman.ballsFaced += 1;
-      } else if (recorded.isNoBall) {
-        // NoBall: if batsman hits runs, those go to batsman. Ball faced counted.
-        batsman.ballsFaced += 1;
-        if (recorded.baseRuns > 0) {
-          batsman.runsScored += recorded.baseRuns; // only base runs, not the +1 penalty
-          if (recorded.baseRuns == 4) batsman.fours += 1;
-          if (recorded.baseRuns == 6) batsman.sixes += 1;
-        }
-      } else {
-        // Normal delivery: all runs go to batsman
-        batsman.ballsFaced += 1;
-        batsman.runsScored += effectiveRuns;
-        if (recorded.baseRuns == 4) batsman.fours += 1;
-        if (recorded.baseRuns == 6) batsman.sixes += 1;
-      }
-    }
-
-    // 4. Update bowler stats.
     final Player? bowler = _findPlayerById(recorded.bowlerId);
-    if (bowler != null) {
-      if (recorded.isWide) {
-        // Wide: bowler concedes all (1 penalty + base runs)
-        bowler.runsConceded += effectiveRuns;
-      } else if (recorded.isNoBall) {
-        // NoBall: bowler concedes all (1 penalty + base runs batsman hit)
-        bowler.runsConceded += effectiveRuns;
-      } else if (recorded.isLegBye || recorded.isBye) {
-        // Bye/LegBye: NOT bowler's fault, 0 conceded
-      } else {
-        // Normal: bowler concedes all runs
-        bowler.runsConceded += effectiveRuns;
-      }
-      if (recorded.isWide) bowler.widesBowled += 1;
-      if (recorded.isNoBall) bowler.noBallsBowled += 1;
-      if (recorded.isWicket &&
-          recorded.wicketType != WicketType.runOut &&
-          recorded.wicketType != WicketType.retiredHurt &&
-          recorded.wicketType != WicketType.retiredOut) {
-        bowler.wicketsTaken += 1;
-      }
-    }
+    _creditBall(recorded, batsman, bowler);
 
     // 5. Update match score.
     if (match.currentInnings == 1) {
@@ -325,15 +278,7 @@ class MatchProvider extends ChangeNotifier {
         outPlayer.isOnStrike = false;
       }
 
-      // Update fielding stats.
-      if (recorded.caughtById != null) {
-        final catcher = _findPlayerById(recorded.caughtById!);
-        if (catcher != null) catcher.totalCatches += 1;
-      }
-      if (recorded.runOutById != null) {
-        final effector = _findPlayerById(recorded.runOutById!);
-        if (effector != null) effector.totalRunOuts += 1;
-      }
+      _creditFielders(recorded, 1);
 
       if (match.currentInnings == 1) {
         match.innings1Wickets += 1;
@@ -398,21 +343,11 @@ class MatchProvider extends ChangeNotifier {
     // off a power-over ball fail to.
     final int runsRun = RuleEngine.runsRunByBatsmen(recorded);
 
-    if (!recorded.isWicket) {
-      final bool shouldSwap = RuleEngine.shouldChangeStrike(
-          runsRun, overComplete,
-          isLastManStanding: isLastMan);
-      if (shouldSwap) {
-        _swapStrikeInternal();
-      }
-    } else {
-      if (overComplete && !isLastMan) {
-        final bool shouldSwapOnOverEnd =
-            RuleEngine.shouldChangeStrike(runsRun, true);
-        if (shouldSwapOnOverEnd) {
-          _swapStrikeInternal();
-        }
-      }
+    // The same rule covers a run out with completed runs. The scorer can still
+    // say who faces next; see [setCrease].
+    if (RuleEngine.shouldChangeStrike(runsRun, overComplete,
+        isLastManStanding: isLastMan)) {
+      _swapStrikeInternal();
     }
 
     // 9. Over completion housekeeping.
@@ -422,26 +357,14 @@ class MatchProvider extends ChangeNotifier {
         final bowlerLegalBalls = _bowlerBallsMap[bowler.id] ?? 0;
         bowler.oversBowled = _ballsToOvers(bowlerLegalBalls);
 
-        // Check for maiden: every delivery of this over conceded 0.
-        //
-        // `recorded` is appended to the innings list further down, so it has to
-        // be included explicitly here. Without it the list held at most 5 balls
-        // of the over, the `length == 6` test never passed, and no maiden was
-        // ever counted.
-        final currentBalls = match.currentInnings == 1
+        // `recorded` joins the innings list further down, so add it here.
+        final soFar = match.currentInnings == 1
             ? match.innings1Balls
             : match.innings2Balls;
-        final thisOverBalls = [
-          ...currentBalls.where((b) =>
-              b.bowlerId == bowler.id && b.overNumber == recorded.overNumber),
+        if (RuleEngine.isMaiden([
+          ...soFar.where((b) => b.overNumber == recorded.overNumber),
           recorded,
-        ];
-        final legalInOver =
-            thisOverBalls.where(RuleEngine.isLegalBall).length;
-        // A maiden needs six legal balls and nothing conceded off ANY delivery
-        // in the over — a wide or no-ball concedes a run, so it breaks it.
-        if (legalInOver == 6 &&
-            thisOverBalls.every((b) => b.runsScored == 0)) {
+        ])) {
           bowler.maidens += 1;
         }
       }
@@ -455,19 +378,8 @@ class MatchProvider extends ChangeNotifier {
       }
     }
 
-    // 10. Free hit tracking.
-    //
-    // A no-ball always starts one. A free hit also CARRIES OVER when the free
-    // hit delivery is itself a wide or a no-ball — the batsman has not yet had
-    // a fair ball at it. Previously any non-no-ball, a wide included, cleared
-    // it.
-    if (recorded.isNoBall) {
-      _nextBallIsFreeHit = true;
-    } else if (recorded.isFreeHit && recorded.isWide) {
-      _nextBallIsFreeHit = true;
-    } else {
-      _nextBallIsFreeHit = false;
-    }
+    // 10. Is the next ball a free hit?
+    _nextBallIsFreeHit = RuleEngine.isNextBallFreeHit(recorded);
 
     // 11. Check super-over completion (2 wickets or 6 legal balls).
     if (match.isSuperOver) {
@@ -558,6 +470,26 @@ class MatchProvider extends ChangeNotifier {
       match.innings2Balls.add(recorded);
     }
 
+    // The dismissed batter leaves straight away. That end stays empty until
+    // someone is chosen, so an interrupted match knows it needs a batter.
+    final outId = recorded.dismissedId;
+    if (outId != null) {
+      if (match.currentBatsmanStrikeId == outId) {
+        match.currentBatsmanStrikeId = recorded.newBatsmanId;
+      } else if (match.currentBatsmanNonStrikeId == outId) {
+        match.currentBatsmanNonStrikeId = recorded.newBatsmanId;
+      }
+      // Last Man Standing: nobody left to come in, so the survivor bats alone.
+      if (config.lastManStandingEnabled &&
+          !match.isSuperOver &&
+          match.currentBatsmanStrikeId == null &&
+          RuleEngine.getAvailableBatsmen(match.battingTeam?.playingXI ?? [])
+              .isEmpty) {
+        match.currentBatsmanStrikeId = match.currentBatsmanNonStrikeId;
+        match.currentBatsmanNonStrikeId = null;
+      }
+    }
+
     // 16. Save to database.
     await _db.updateMatch(match);
 
@@ -569,34 +501,134 @@ class MatchProvider extends ChangeNotifier {
   // Undo Last Ball
   // ---------------------------------------------------------------------------
 
-  /// Removes the most recent delivery and rebuilds the innings from what is
-  /// left.
-  ///
-  /// This used to reverse each stat by hand, which drifted from `recordBall`
-  /// in several places (the non-striker was never restored, the power-over
-  /// penalty was refunded at a flat +5 regardless of clamping, and the removed
-  /// ball was never deleted from the database so it came back on reload).
-  /// Replaying the surviving balls cannot drift.
-  Future<void> undoLastBall() async {
-    if (_currentMatch == null) return;
-    final match = _currentMatch!;
+  List<Ball> _inningsBalls(CricketMatch match) =>
+      match.currentInnings == 1 ? match.innings1Balls : match.innings2Balls;
 
-    final balls = match.currentInnings == 1
-        ? match.innings1Balls
-        : match.innings2Balls;
+  /// Removes the most recent delivery and puts everything back exactly as it
+  /// stood before that ball was bowled.
+  Future<void> undoLastBall() async {
+    final match = _currentMatch;
+    if (match == null) return;
+    final balls = _inningsBalls(match);
     if (balls.isEmpty) return;
 
-    // If the match had been completed, back the career totals out FIRST —
-    // while the ball list still matches what was added — then remove the ball.
-    if (match.careerStatsApplied) {
+    final penalties = _penaltyRuns(match, balls);
+    await _reopenMatch(match);
+
+    final removed = balls.removeLast();
+    _creditFielders(removed, -1);
+    _restoreCreaseBefore(match, removed);
+    _rebuildInnings(match, penalties);
+
+    // Persist AND drop the removed row, otherwise the next load replays it.
+    await _db.updateMatchAndPruneBalls(match);
+    notifyListeners();
+  }
+
+  /// Replaces a delivery already in the current innings.
+  ///
+  /// Undo only reaches the last ball, but mistakes are usually spotted later
+  /// ("that four was byes"). The score is rebuilt from the ball list, so
+  /// correcting a ball in place is safe. Who is batting now is left alone
+  /// unless the last ball itself was corrected.
+  Future<void> editBall(String ballId, Ball replacement) async {
+    final match = _currentMatch;
+    if (match == null) return;
+    final balls = _inningsBalls(match);
+    final index = balls.indexWhere((b) => b.id == ballId);
+    if (index == -1) return;
+    final original = balls[index];
+
+    final penalties = _penaltyRuns(match, balls);
+    await _reopenMatch(match);
+
+    // Same run rules the scorer would have had, power over included.
+    var edited = replacement.copyWith(
+      id: original.id,
+      matchId: match.id,
+      innings: original.innings,
+      superOverNumber: original.superOverNumber,
+      isPowerOver: original.isPowerOver,
+      isFreeHit: original.isFreeHit,
+      timestamp: original.timestamp,
+      runsScored: RuleEngine.calculateRuns(
+        baseRuns: replacement.baseRuns,
+        isPowerOver: original.isPowerOver,
+        isHitBox: replacement.isHitBox,
+        extrasEnabled: match.config.extrasEnabled,
+        isExtra: replacement.isWide ||
+            replacement.isNoBall ||
+            replacement.isLegBye ||
+            replacement.isBye,
+        isWide: replacement.isWide,
+        isNoBall: replacement.isNoBall,
+      ),
+    );
+    if (!edited.isWicket || !RuleEngine.isWicketAllowed(edited)) {
+      edited = edited.withoutWicket();
+    }
+
+    _creditFielders(original, -1);
+    _creditFielders(edited, 1);
+    balls[index] = edited;
+    // Turning a wide into a fair ball moves every later ball along by one.
+    _renumberInnings(balls);
+
+    if (index == balls.length - 1) {
+      _restoreCreaseBefore(match, edited);
+      _applyCreaseAfter(match, edited, balls);
+    }
+    _rebuildInnings(match, penalties);
+    _finishIfDecided(match);
+    await _db.updateMatchAndPruneBalls(match);
+    notifyListeners();
+  }
+
+  /// Removes any delivery from the current innings, not just the last one.
+  Future<void> deleteBall(String ballId) async {
+    final match = _currentMatch;
+    if (match == null) return;
+    final balls = _inningsBalls(match);
+    final index = balls.indexWhere((b) => b.id == ballId);
+    if (index == -1) return;
+    if (index == balls.length - 1) return undoLastBall();
+
+    final penalties = _penaltyRuns(match, balls);
+    await _reopenMatch(match);
+    _creditFielders(balls.removeAt(index), -1);
+    _renumberInnings(balls);
+    _rebuildInnings(match, penalties);
+
+    await _db.updateMatchAndPruneBalls(match);
+    notifyListeners();
+  }
+
+  /// Penalty runs are not deliveries, so they are whatever the total holds
+  /// beyond the ball list. Must be read BEFORE the list changes.
+  int _penaltyRuns(CricketMatch match, List<Ball> balls) {
+    final total =
+        match.currentInnings == 1 ? match.innings1Runs : match.innings2Runs;
+    return total - _runsFromBalls(balls);
+  }
+
+  static int _runsFromBalls(List<Ball> balls) => balls.fold(
+      0,
+      (sum, b) =>
+          sum +
+          b.runsScored +
+          (b.isWicket
+              ? RuleEngine.calculateWicketPenalty(isPowerOver: b.isPowerOver)
+              : 0));
+
+  /// Makes a finished innings live again, backing its career totals out while
+  /// the ball list still matches what was added.
+  Future<void> _reopenMatch(CricketMatch match) async {
+    if (match.careerStatsApplied && !match.isSuperOver) {
       await _applyCareerStats(match, -1);
       match.careerStatsApplied = false;
     }
-
-    balls.removeLast();
-
-    // The match is live again, whatever it was before.
     match.isMatchComplete = false;
+    match.isNoResult = false;
     match.winnerTeamId = null;
     match.result = null;
     if (match.currentInnings == 1) {
@@ -604,111 +636,94 @@ class MatchProvider extends ChangeNotifier {
     } else {
       match.innings2Status = InningsStatus.inProgress;
     }
-
-    _recomputeInningsFromBalls();
-
-    // Persist AND drop the removed row, otherwise the next load replays it.
-    await _db.updateMatchAndPruneBalls(match);
-    notifyListeners();
   }
 
-  /// Replaces a delivery already in the current innings, then rebuilds the
-  /// innings from the ball list.
-  ///
-  /// Undo only reaches the last ball, but scoring mistakes are usually spotted
-  /// several overs later ("that four was byes"). Because the score is derived
-  /// from the ball log rather than accumulated, correcting a ball in place is
-  /// no harder than removing one — everything downstream is recomputed.
-  Future<void> editBall(String ballId, Ball replacement) async {
-    if (_currentMatch == null) return;
-    final match = _currentMatch!;
+  /// Puts the batters, bowler and over state back to how [ball] found them.
+  /// Every ball records them, so nothing has to be worked out backwards.
+  void _restoreCreaseBefore(CricketMatch match, Ball ball) {
+    match.currentBatsmanStrikeId = ball.batsmanId;
+    match.currentBatsmanNonStrikeId =
+        ball.nonStrikerId.isEmpty ? null : ball.nonStrikerId;
+    match.currentBowlerId = ball.bowlerId;
+    _nextBallIsFreeHit = ball.isFreeHit;
 
-    final balls = match.currentInnings == 1
-        ? match.innings1Balls
-        : match.innings2Balls;
-
-    final index = balls.indexWhere((b) => b.id == ballId);
-    if (index == -1) return;
-
-    final original = balls[index];
-
-    // Recompute the runs for the edited delivery under the same rules the
-    // scorer would have applied, so an edit cannot sidestep power-over or
-    // hit-box multipliers.
-    final isExtra = replacement.isWide ||
-        replacement.isNoBall ||
-        replacement.isLegBye ||
-        replacement.isBye;
-    final effectiveRuns = RuleEngine.calculateRuns(
-      baseRuns: replacement.baseRuns,
-      isPowerOver: original.isPowerOver,
-      isHitBox: replacement.isHitBox,
-      extrasEnabled: match.config.extrasEnabled,
-      isExtra: isExtra,
-      isWide: replacement.isWide,
-      isNoBall: replacement.isNoBall,
-    );
-
-    balls[index] = replacement.copyWith(
-      id: original.id,
-      matchId: match.id,
-      innings: original.innings,
-      // Position in the over is a property of when it was bowled, not of what
-      // happened, so it is carried over from the original.
-      overNumber: original.overNumber,
-      ballNumber: original.ballNumber,
-      superOverNumber: original.superOverNumber,
-      isPowerOver: original.isPowerOver,
-      timestamp: original.timestamp,
-      runsScored: effectiveRuns,
-    );
-
-    // A completed match may stop being complete once a ball changes.
-    if (match.careerStatsApplied) {
-      await _applyCareerStats(match, -1);
-      match.careerStatsApplied = false;
+    // A power over switched on after this ball has not been used yet.
+    if (match.currentOverIsPowerOver && !ball.isPowerOver) {
+      final used = match.battingTeam?.id == match.team1.id
+          ? match.team1PowerOversUsed
+          : match.team2PowerOversUsed;
+      if (used.isNotEmpty) used.removeLast();
     }
-    match.isMatchComplete = false;
-    match.winnerTeamId = null;
-    match.result = null;
-    match.isNoResult = false;
-
-    _recomputeInningsFromBalls();
-
-    await _db.updateMatchAndPruneBalls(match);
-    notifyListeners();
+    match.currentOverIsPowerOver = ball.isPowerOver;
   }
 
-  /// Removes any delivery from the current innings, not just the last one.
-  Future<void> deleteBall(String ballId) async {
-    if (_currentMatch == null) return;
-    final match = _currentMatch!;
-
-    final balls = match.currentInnings == 1
-        ? match.innings1Balls
-        : match.innings2Balls;
-    final index = balls.indexWhere((b) => b.id == ballId);
-    if (index == -1) return;
-
-    if (match.careerStatsApplied) {
-      await _applyCareerStats(match, -1);
-      match.careerStatsApplied = false;
+  /// Moves the batters on after [ball], the last one of the innings so far.
+  void _applyCreaseAfter(CricketMatch match, Ball ball, List<Ball> balls) {
+    final legal = balls.where((b) => b.isLegal).length;
+    final overEnded = ball.isLegal && legal % 6 == 0;
+    if (RuleEngine.shouldChangeStrike(
+        RuleEngine.runsRunByBatsmen(ball), overEnded,
+        isLastManStanding: match.currentBatsmanNonStrikeId == null)) {
+      _swapStrikeInternal();
     }
+    final out = ball.dismissedId;
+    if (out != null) {
+      // Null when nobody came in: the scorer is asked who bats next.
+      if (match.currentBatsmanStrikeId == out) {
+        match.currentBatsmanStrikeId = ball.newBatsmanId;
+      } else if (match.currentBatsmanNonStrikeId == out) {
+        match.currentBatsmanNonStrikeId = ball.newBatsmanId;
+      }
+    }
+    _nextBallIsFreeHit = RuleEngine.isNextBallFreeHit(ball);
+    if (overEnded) match.currentOverIsPowerOver = false;
+  }
 
-    balls.removeAt(index);
+  /// Ends the innings or match if a correction decided it.
+  void _finishIfDecided(CricketMatch match) {
+    final first = match.currentInnings == 1;
+    if (RuleEngine.isInningsComplete(
+      wickets: first ? match.innings1Wickets : match.innings2Wickets,
+      maxWickets: match.isSuperOver ? 2 : match.config.playersPerTeam - 1,
+      ballsBowled: first ? match.innings1Overs : match.innings2Overs,
+      totalBalls: match.isSuperOver ? 6 : match.config.totalOvers * 6,
+      lastManStanding:
+          match.config.lastManStandingEnabled && !match.isSuperOver,
+    )) {
+      _completeCurrentInnings();
+    } else if (!first && match.innings2Runs >= target) {
+      _completeMatch();
+    }
+  }
 
-    // Over and ball numbers after the removed delivery are now wrong, so they
-    // are renumbered from scratch.
-    _renumberInnings(balls);
+  /// Adds one delivery to the batter's and bowler's innings figures.
+  void _creditBall(Ball b, Player? batsman, Player? bowler) {
+    if (batsman != null) {
+      if (b.isFaced) batsman.ballsFaced += 1;
+      batsman.runsScored += b.batterRuns;
+      if (b.isFour) batsman.fours += 1;
+      if (b.isSix) batsman.sixes += 1;
+    }
+    if (bowler != null) {
+      bowler.runsConceded += b.bowlerRuns;
+      if (b.isWide) bowler.widesBowled += 1;
+      if (b.isNoBall) bowler.noBallsBowled += 1;
+      if (b.isBowlerWicket) bowler.wicketsTaken += 1;
+    }
+  }
 
-    match.isMatchComplete = false;
-    match.winnerTeamId = null;
-    match.result = null;
-    match.isNoResult = false;
-
-    _recomputeInningsFromBalls();
-    await _db.updateMatchAndPruneBalls(match);
-    notifyListeners();
+  void _creditFielders(Ball b, int sign) {
+    if (!b.isWicket) return;
+    final catcher = b.caughtById == null ? null : _findPlayerById(b.caughtById!);
+    if (catcher != null) {
+      catcher.totalCatches += sign;
+      if (catcher.totalCatches < 0) catcher.totalCatches = 0;
+    }
+    final thrower = b.runOutById == null ? null : _findPlayerById(b.runOutById!);
+    if (thrower != null) {
+      thrower.totalRunOuts += sign;
+      if (thrower.totalRunOuts < 0) thrower.totalRunOuts = 0;
+    }
   }
 
   /// Rewrites over/ball numbers so they follow the order of the list.
@@ -724,195 +739,87 @@ class MatchProvider extends ChangeNotifier {
     }
   }
 
-  /// Recomputes the current innings' score, over count, player stats and
-  /// striker/bowler state from its ball list. The ball list is the source of
-  /// truth; everything else is derived from it.
-  void _recomputeInningsFromBalls() {
-    if (_currentMatch == null) return;
-    final match = _currentMatch!;
-    final config = match.config;
+  /// Works out the score, figures and batting status again from the ball list,
+  /// which is the source of truth. The batters at the crease are set first by
+  /// the caller.
+  void _rebuildInnings(CricketMatch match, int penalties) {
+    final balls = _inningsBalls(match);
+    final batting = match.battingTeam?.playingXI ?? const <Player>[];
+    final bowling = match.bowlingTeam?.playingXI ?? const <Player>[];
 
-    final balls = match.currentInnings == 1
-        ? match.innings1Balls
-        : match.innings2Balls;
-
-    // Reset the batting and bowling sides' innings figures.
-    final battingTeam = match.battingTeam;
-    final bowlingTeam = match.bowlingTeam;
-    for (final team in [battingTeam, bowlingTeam]) {
-      if (team == null) continue;
-      for (final p in team.playingXI) {
-        p.runsScored = 0;
-        p.ballsFaced = 0;
-        p.fours = 0;
-        p.sixes = 0;
-        p.oversBowled = 0;
-        p.runsConceded = 0;
-        p.wicketsTaken = 0;
-        p.maidens = 0;
-        p.widesBowled = 0;
-        p.noBallsBowled = 0;
-      }
+    for (final p in [...batting, ...bowling]) {
+      p.runsScored = p.ballsFaced = p.fours = p.sixes = 0;
+      p.oversBowled = 0;
+      p.runsConceded = p.wicketsTaken = p.maidens = 0;
+      p.widesBowled = p.noBallsBowled = 0;
     }
 
-    int runs = 0;
-    int wickets = 0;
-    int legalBalls = 0;
-    final bowlerBalls = <String, int>{};
+    final overs = <int, List<Ball>>{};
     final dismissed = <String>{};
-
+    final appeared = <String>{};
+    _bowlerBallsMap.clear();
     for (final b in balls) {
-      runs += b.runsScored;
-      if (b.isWicket && b.isPowerOver) {
-        runs += RuleEngine.calculateWicketPenalty(isPowerOver: true);
-      }
-
-      final batsman = _findPlayerById(b.batsmanId);
-      if (batsman != null) {
-        if (b.isWide) {
-          // Does not face the ball, scores nothing.
-        } else if (b.isLegBye || b.isBye) {
-          batsman.ballsFaced += 1;
-        } else if (b.isNoBall) {
-          batsman.ballsFaced += 1;
-          batsman.runsScored += b.baseRuns;
-          if (b.baseRuns == 4) batsman.fours += 1;
-          if (b.baseRuns == 6) batsman.sixes += 1;
-        } else {
-          batsman.ballsFaced += 1;
-          batsman.runsScored += b.runsScored;
-          if (b.baseRuns == 4) batsman.fours += 1;
-          if (b.baseRuns == 6) batsman.sixes += 1;
-        }
-      }
-
-      final bowler = _findPlayerById(b.bowlerId);
-      if (bowler != null) {
-        if (!b.isLegBye && !b.isBye) bowler.runsConceded += b.runsScored;
-        if (b.isWide) bowler.widesBowled += 1;
-        if (b.isNoBall) bowler.noBallsBowled += 1;
-        if (b.isWicket &&
-            b.wicketType != WicketType.runOut &&
-            b.wicketType != WicketType.retiredHurt &&
-            b.wicketType != WicketType.retiredOut) {
-          bowler.wicketsTaken += 1;
-        }
-      }
-
-      if (b.isWicket) {
-        wickets += 1;
-        dismissed.add(b.outBatsmanId ?? b.batsmanId);
-      }
-
-      if (RuleEngine.isLegalBall(b)) {
-        legalBalls += 1;
-        bowlerBalls[b.bowlerId] = (bowlerBalls[b.bowlerId] ?? 0) + 1;
+      _creditBall(b, _findPlayerById(b.batsmanId), _findPlayerById(b.bowlerId));
+      overs.putIfAbsent(b.overNumber, () => []).add(b);
+      appeared.addAll([b.batsmanId, b.nonStrikerId]);
+      if (b.dismissedId != null) dismissed.add(b.dismissedId!);
+      if (b.isLegal) {
+        _bowlerBallsMap[b.bowlerId] = (_bowlerBallsMap[b.bowlerId] ?? 0) + 1;
       }
     }
-
-    // Maidens, per completed over.
-    final byOver = <String, List<Ball>>{};
-    for (final b in balls) {
-      byOver.putIfAbsent('${b.bowlerId}#${b.overNumber}', () => []).add(b);
+    for (final over in overs.values) {
+      if (RuleEngine.isMaiden(over)) {
+        _findPlayerById(over.last.bowlerId)?.maidens += 1;
+      }
     }
-    for (final entry in byOver.entries) {
-      final overBalls = entry.value;
-      if (overBalls.where(RuleEngine.isLegalBall).length != 6) continue;
-      if (!overBalls.every((b) => b.runsScored == 0)) continue;
-      final bowler = _findPlayerById(overBalls.first.bowlerId);
-      if (bowler != null) bowler.maidens += 1;
-    }
+    _bowlerBallsMap.forEach((id, count) =>
+        _findPlayerById(id)?.oversBowled = _ballsToOvers(count));
 
-    for (final e in bowlerBalls.entries) {
-      final bowler = _findPlayerById(e.key);
-      if (bowler != null) bowler.oversBowled = _ballsToOvers(e.value);
-    }
-
+    final legal = balls.where((b) => b.isLegal).length;
+    final wickets = balls.where((b) => b.isWicket).length;
+    final runs = _runsFromBalls(balls) + penalties;
     if (match.currentInnings == 1) {
       match.innings1Runs = runs;
       match.innings1Wickets = wickets;
-      match.innings1Overs = legalBalls;
+      match.innings1Overs = legal;
     } else {
       match.innings2Runs = runs;
       match.innings2Wickets = wickets;
-      match.innings2Overs = legalBalls;
+      match.innings2Overs = legal;
     }
-    match.currentOverBalls = legalBalls % 6;
+    match.currentOverBalls = legal % 6;
+    _lastOverBowlerId = _previousOverBowler(balls);
 
-    // Batting statuses: anyone dismissed is out, the two at the crease are
-    // batting, everyone else is yet to bat.
-    if (battingTeam != null) {
-      for (final p in battingTeam.playingXI) {
-        if (dismissed.contains(p.id)) {
-          p.status = PlayerStatus.out;
-          p.isOnStrike = false;
-        } else if (p.status == PlayerStatus.out) {
-          // Was out only because of the ball we just removed.
-          p.status = PlayerStatus.batting;
-        }
+    // Someone given out by a correction cannot still be at the crease.
+    if (dismissed.contains(match.currentBatsmanStrikeId)) {
+      match.currentBatsmanStrikeId = null;
+    }
+    if (dismissed.contains(match.currentBatsmanNonStrikeId)) {
+      match.currentBatsmanNonStrikeId = null;
+    }
+    for (final p in batting) {
+      final facing = p.id == match.currentBatsmanStrikeId;
+      p.isOnStrike = facing;
+      if (facing || p.id == match.currentBatsmanNonStrikeId) {
+        p.status = PlayerStatus.batting;
+      } else if (dismissed.contains(p.id)) {
+        p.status = PlayerStatus.out;
+      } else if (appeared.contains(p.id)) {
+        // Batted, not out, no longer in: they retired and may come back.
+        p.status = PlayerStatus.retiredHurt;
+      } else if (p.status != PlayerStatus.injured &&
+          p.status != PlayerStatus.substitute) {
+        p.status = PlayerStatus.yetToBat;
       }
     }
+  }
 
-    _bowlerBallsMap
-      ..clear()
-      ..addAll(bowlerBalls);
-
-    // Restore who is on strike. Both ends must be restored together: setting
-    // the striker alone used to leave the same player at both ends.
-    if (balls.isNotEmpty) {
-      final last = balls.last;
-      // The over ended on this ball only if it was legal and took the count to
-      // an exact multiple of six. `legalBalls == 0` (an innings so far made up
-      // entirely of extras) must not read as a completed over.
-      final bool overEndedOnLast = legalBalls > 0 && legalBalls % 6 == 0;
-      final crossed = RuleEngine.shouldChangeStrike(
-        RuleEngine.runsRunByBatsmen(last),
-        overEndedOnLast,
-        isLastManStanding:
-            config.lastManStandingEnabled && last.nonStrikerId.isEmpty,
-      );
-      String? strike = last.batsmanId;
-      String? nonStrike =
-          last.nonStrikerId.isEmpty ? null : last.nonStrikerId;
-      if (crossed) {
-        final tmp = strike;
-        strike = nonStrike;
-        nonStrike = tmp;
-      }
-      // A dismissed batsman never stays at the crease; that end is vacant and
-      // the UI will ask for a replacement.
-      match.currentBatsmanStrikeId =
-          (strike != null && dismissed.contains(strike)) ? null : strike;
-      match.currentBatsmanNonStrikeId =
-          (nonStrike != null && dismissed.contains(nonStrike))
-              ? null
-              : nonStrike;
-      match.currentBowlerId = last.bowlerId;
-
-      _nextBallIsFreeHit =
-          last.isNoBall || (last.isFreeHit && last.isWide);
-
-      // Power over: restore the flag for the over the last ball belongs to.
-      match.currentOverIsPowerOver =
-          match.currentOverBalls != 0 && last.isPowerOver;
-    } else {
-      _nextBallIsFreeHit = false;
-      match.currentOverIsPowerOver = false;
-    }
-
-    // Un-consume a power over that no longer has any delivery in it.
-    if (!match.currentOverIsPowerOver) {
-      final used = match.battingTeam?.id == match.team1.id
-          ? match.team1PowerOversUsed
-          : match.team2PowerOversUsed;
-      final currentOver = (match.currentInnings == 1
-              ? match.innings1Overs
-              : match.innings2Overs) ~/
-          6;
-      if (!balls.any((b) => b.isPowerOver && b.overNumber == currentOver)) {
-        used.remove(currentOver);
-      }
-    }
+  /// Who bowled the last completed over, and so cannot bowl the next one.
+  String? _previousOverBowler(List<Ball> balls) {
+    final legal = balls.where((b) => b.isLegal).length;
+    final over = legal ~/ 6 - 1;
+    if (over < 0) return null;
+    return balls.lastWhere((b) => b.overNumber == over).bowlerId;
   }
 
   /// Converts a ball count to cricket's "overs.balls" notation (13 -> 2.1).
@@ -924,10 +831,34 @@ class MatchProvider extends ChangeNotifier {
   // Batsman / Bowler Selection
   // ---------------------------------------------------------------------------
 
+  /// Saves who is batting and bowling. Without this, closing the app straight
+  /// after a wicket brought the dismissed batter back.
+  void _creaseChanged() {
+    notifyListeners();
+    final match = _currentMatch;
+    if (match != null) {
+      unawaited(_db.updateMatch(match).catchError(
+          (Object e) => debugPrint('Could not save batters: $e')));
+    }
+  }
+
+  /// Sets both ends at once. Used after a run out, where only the scorer knows
+  /// which batter ended up facing.
+  void setCrease({required String striker, String? nonStriker}) {
+    final match = _currentMatch;
+    if (match == null) return;
+    match.currentBatsmanStrikeId = striker;
+    match.currentBatsmanNonStrikeId = nonStriker;
+    for (final p in match.battingTeam?.playingXI ?? const <Player>[]) {
+      p.isOnStrike = p.id == striker;
+    }
+    _creaseChanged();
+  }
+
   void selectBowler(Player bowler) {
     if (_currentMatch == null) return;
     _currentMatch!.currentBowlerId = bowler.id;
-    notifyListeners();
+    _creaseChanged();
   }
 
   void selectBatsman(Player batsman) {
@@ -941,11 +872,23 @@ class MatchProvider extends ChangeNotifier {
       _currentMatch!.currentBatsmanNonStrikeId = batsman.id;
       batsman.isOnStrike = false;
     }
-    notifyListeners();
+    // Remember who came in after a wicket, for undo and corrections.
+    final balls = _inningsBalls(_currentMatch!);
+    if (balls.isNotEmpty &&
+        balls.last.isWicket &&
+        balls.last.newBatsmanId == null) {
+      balls.last.newBatsmanId = batsman.id;
+    }
+    _creaseChanged();
   }
 
   void changeBatsman(String outBatsmanId, Player newBatsman) {
     if (_currentMatch == null) return;
+    // Already gone after a wicket: just fill the empty end.
+    if (_currentMatch!.currentBatsmanStrikeId != outBatsmanId &&
+        _currentMatch!.currentBatsmanNonStrikeId != outBatsmanId) {
+      return selectBatsman(newBatsman);
+    }
     newBatsman.status = PlayerStatus.batting;
 
     if (_currentMatch!.currentBatsmanStrikeId == outBatsmanId) {
@@ -955,12 +898,12 @@ class MatchProvider extends ChangeNotifier {
       _currentMatch!.currentBatsmanNonStrikeId = newBatsman.id;
       newBatsman.isOnStrike = false;
     }
-    notifyListeners();
+    _creaseChanged();
   }
 
   void swapStrike() {
     _swapStrikeInternal();
-    notifyListeners();
+    _creaseChanged();
   }
 
   // ---------------------------------------------------------------------------
@@ -993,7 +936,7 @@ class MatchProvider extends ChangeNotifier {
     match.currentOverIsPowerOver = true;
     final currentOver = currentOvers ~/ 6;
     used.add(currentOver);
-    notifyListeners();
+    _creaseChanged();
   }
 
   void deactivatePowerOver() {
@@ -1018,12 +961,21 @@ class MatchProvider extends ChangeNotifier {
     used.remove(currentOver);
 
     match.currentOverIsPowerOver = false;
-    notifyListeners();
+    _creaseChanged();
   }
 
   // ---------------------------------------------------------------------------
   // Innings Management
   // ---------------------------------------------------------------------------
+
+  /// Closes the innings early, when there is nobody left who can bat.
+  Future<void> endInnings() async {
+    final match = _currentMatch;
+    if (match == null || match.isMatchComplete) return;
+    _completeCurrentInnings();
+    await _db.updateMatch(match);
+    notifyListeners();
+  }
 
   Future<void> startSecondInnings() async {
     if (_currentMatch == null) return;
@@ -1190,6 +1142,41 @@ class MatchProvider extends ChangeNotifier {
   void toggleTheme() {
     _isDarkMode = !_isDarkMode;
     notifyListeners();
+    unawaited(_savePreference(_darkKey, _isDarkMode));
+  }
+
+  /// Whether to ask where each scoring shot went, for the wagon wheel.
+  bool get asksShotZone => _asksShotZone;
+  bool _asksShotZone = true;
+
+  void setAsksShotZone(bool value) {
+    _asksShotZone = value;
+    notifyListeners();
+    unawaited(_savePreference(_shotKey, value));
+  }
+
+  static const _darkKey = 'dark_mode';
+  static const _shotKey = 'ask_shot_zone';
+
+  Future<void> _savePreference(String key, bool value) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(key, value);
+    } catch (e) {
+      debugPrint('Setting not saved: $e');
+    }
+  }
+
+  /// Reads saved settings. Called before the first screen is drawn.
+  Future<void> loadPreferences() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      _isDarkMode = prefs.getBool(_darkKey) ?? _isDarkMode;
+      _asksShotZone = prefs.getBool(_shotKey) ?? _asksShotZone;
+      notifyListeners();
+    } catch (e) {
+      debugPrint('Settings not read: $e');
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -1206,6 +1193,10 @@ class MatchProvider extends ChangeNotifier {
       match.innings1Runs += runs;
     } else {
       match.innings2Runs += runs;
+    }
+    // Penalty runs can win a chase.
+    if (match.currentInnings == 2 && match.innings2Runs >= target) {
+      _completeMatch();
     }
     // Was missing entirely, so a penalty vanished on the next load.
     await _db.updateMatch(match);
@@ -1249,7 +1240,7 @@ class MatchProvider extends ChangeNotifier {
       _currentMatch!.currentBowlerId = null;
     }
 
-    notifyListeners();
+    _creaseChanged();
   }
 
   void retireHurt(Player batsman) {
@@ -1264,7 +1255,7 @@ class MatchProvider extends ChangeNotifier {
       _currentMatch!.currentBatsmanNonStrikeId = null;
     }
 
-    notifyListeners();
+    _creaseChanged();
   }
 
   // ---------------------------------------------------------------------------
@@ -1359,7 +1350,7 @@ class MatchProvider extends ChangeNotifier {
 
     // Determine winner. Derived from who batted first rather than from
     // battingTeam, so it always agrees with the result string above.
-    final battedFirst = RuleEngine.teamThatBattedFirst(match);
+    final battedFirst = RuleEngine.firstInningsTeam(match);
     final chased =
         battedFirst?.id == match.team1.id ? match.team2 : match.team1;
 
@@ -1403,42 +1394,15 @@ class MatchProvider extends ChangeNotifier {
     final Map<String, int> bowlingLegalBalls = {};
 
     for (final ball in allBalls) {
-      // Batting: count runs/balls for the batsman (exclude wides from balls faced).
-      if (!ball.isWide) {
-        battingBalls[ball.batsmanId] =
-            (battingBalls[ball.batsmanId] ?? 0) + 1;
-        if (!ball.isLegBye && !ball.isBye) {
-          battingRuns[ball.batsmanId] =
-              (battingRuns[ball.batsmanId] ?? 0) + ball.runsScored;
-          if (ball.baseRuns == 4 && !ball.isNoBall) {
-            battingFours[ball.batsmanId] =
-                (battingFours[ball.batsmanId] ?? 0) + 1;
-          }
-          if (ball.baseRuns == 6 && !ball.isNoBall) {
-            battingSixes[ball.batsmanId] =
-                (battingSixes[ball.batsmanId] ?? 0) + 1;
-          }
-        }
-      }
-
-      // Bowling. Byes and leg-byes are not the bowler's fault and are excluded
-      // here, matching how runsConceded is tracked live — previously career
-      // figures counted them and disagreed with the scorecard.
-      if (!ball.isBye && !ball.isLegBye) {
-        bowlingRuns[ball.bowlerId] =
-            (bowlingRuns[ball.bowlerId] ?? 0) + ball.runsScored;
-      }
-      if (!ball.isWide && !ball.isNoBall) {
-        bowlingLegalBalls[ball.bowlerId] =
-            (bowlingLegalBalls[ball.bowlerId] ?? 0) + 1;
-      }
-      if (ball.isWicket &&
-          ball.wicketType != WicketType.runOut &&
-          ball.wicketType != WicketType.retiredHurt &&
-          ball.wicketType != WicketType.retiredOut) {
-        bowlingWickets[ball.bowlerId] =
-            (bowlingWickets[ball.bowlerId] ?? 0) + 1;
-      }
+      void add(Map<String, int> m, String id, int n) =>
+          m[id] = (m[id] ?? 0) + n;
+      add(battingRuns, ball.batsmanId, ball.batterRuns);
+      if (ball.isFaced) add(battingBalls, ball.batsmanId, 1);
+      if (ball.isFour) add(battingFours, ball.batsmanId, 1);
+      if (ball.isSix) add(battingSixes, ball.batsmanId, 1);
+      add(bowlingRuns, ball.bowlerId, ball.bowlerRuns);
+      if (ball.isLegal) add(bowlingLegalBalls, ball.bowlerId, 1);
+      if (ball.isBowlerWicket) add(bowlingWickets, ball.bowlerId, 1);
     }
 
     for (final player in allPlayers) {
@@ -1505,43 +1469,14 @@ class MatchProvider extends ChangeNotifier {
     if (_currentMatch == null) return;
     final match = _currentMatch!;
 
+    final balls = _inningsBalls(match);
     _bowlerBallsMap.clear();
-    _nextBallIsFreeHit = false;
-    _lastOverBowlerId = null;
-
-    final balls = match.currentInnings == 1
-        ? match.innings1Balls
-        : match.innings2Balls;
-
-    for (final ball in balls) {
-      if (RuleEngine.isLegalBall(ball)) {
-        _bowlerBallsMap[ball.bowlerId] =
-            (_bowlerBallsMap[ball.bowlerId] ?? 0) + 1;
-      }
+    for (final ball in balls.where((b) => b.isLegal)) {
+      _bowlerBallsMap[ball.bowlerId] =
+          (_bowlerBallsMap[ball.bowlerId] ?? 0) + 1;
     }
-
-    if (balls.isNotEmpty) {
-      _nextBallIsFreeHit = balls.last.isNoBall;
-
-      // Find the last completed over to determine the previous-over bowler.
-      final totalLegal = match.currentInnings == 1
-          ? match.innings1Overs
-          : match.innings2Overs;
-      if (totalLegal >= 6 && match.currentOverBalls == 0) {
-        // We are at the start of a new over; the previous over's bowler
-        // is the last one who bowled a legal ball before this over boundary.
-        final previousOverEndIndex = totalLegal - 6;
-        int legalCount = 0;
-        for (final b in balls) {
-          if (RuleEngine.isLegalBall(b)) {
-            legalCount++;
-            if (legalCount == previousOverEndIndex + 6) {
-              _lastOverBowlerId = b.bowlerId;
-              break;
-            }
-          }
-        }
-      }
-    }
+    _nextBallIsFreeHit =
+        balls.isNotEmpty && RuleEngine.isNextBallFreeHit(balls.last);
+    _lastOverBowlerId = _previousOverBowler(balls);
   }
 }

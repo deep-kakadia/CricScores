@@ -154,14 +154,58 @@ class RuleEngine {
   // Free Hit
   // ---------------------------------------------------------------------------
   /// The delivery immediately after a no-ball is a free hit.
+  ///
+  /// It carries over when the free hit is itself a wide.
   static bool isNextBallFreeHit(Ball previousBall) {
-    return previousBall.isNoBall;
+    return previousBall.isNoBall ||
+        (previousBall.isFreeHit && previousBall.isWide);
   }
 
-  /// On a free hit only a run-out is a valid dismissal.
-  static bool isWicketValidOnFreeHit(WicketType type) {
-    return type == WicketType.runOut;
+  /// The ways a batter can be out on this kind of delivery.
+  ///
+  /// A free hit follows the no-ball rule even when it is itself a wide.
+  static List<WicketType> allowedWickets({
+    bool isWide = false,
+    bool isNoBall = false,
+    bool isFreeHit = false,
+  }) {
+    if (isNoBall || isFreeHit) return const [WicketType.runOut];
+    if (isWide) {
+      return const [
+        WicketType.stumped,
+        WicketType.runOut,
+        WicketType.hitWicket,
+      ];
+    }
+    return const [
+      WicketType.bowled,
+      WicketType.caught,
+      WicketType.lbw,
+      WicketType.runOut,
+      WicketType.stumped,
+      WicketType.hitWicket,
+    ];
   }
+
+  static bool isWicketAllowed(Ball ball) {
+    final type = ball.wicketType;
+    if (type == null ||
+        type == WicketType.retiredHurt ||
+        type == WicketType.retiredOut) {
+      return true;
+    }
+    return allowedWickets(
+      isWide: ball.isWide,
+      isNoBall: ball.isNoBall,
+      isFreeHit: ball.isFreeHit,
+    ).contains(type);
+  }
+
+  /// Six legal balls with nothing charged to the bowler. Byes and leg byes do
+  /// not spoil a maiden; wides and no-balls do.
+  static bool isMaiden(Iterable<Ball> over) =>
+      over.where((b) => b.isLegal).length == 6 &&
+      over.every((b) => b.bowlerRuns == 0);
 
   // ---------------------------------------------------------------------------
   // Target & Chase
@@ -190,6 +234,19 @@ class RuleEngine {
   }
 
   /// Net Run Rate (used for tournament standings).
+  /// Balls to count for net run rate. A side that is bowled out is counted as
+  /// having faced its full quota of overs.
+  static int ballsForNRR({
+    required int ballsFaced,
+    required int wickets,
+    required MatchConfig config,
+  }) {
+    final allOutAt = config.lastManStandingEnabled
+        ? config.playersPerTeam
+        : config.playersPerTeam - 1;
+    return wickets >= allOutAt ? config.totalOvers * 6 : ballsFaced;
+  }
+
   static double calculateNRR({
     required int totalRunsScored,
     required int totalBallsFaced,
@@ -233,6 +290,15 @@ class RuleEngine {
     return current;
   }
 
+  /// The team whose score is in the live `innings1` fields.
+  ///
+  /// In a super over that is not the side that batted first in the match: the
+  /// side batting second bats first in the super over.
+  static Team? firstInningsTeam(CricketMatch match) {
+    if (!match.isSuperOver) return teamThatBattedFirst(match);
+    return match.currentInnings == 1 ? match.battingTeam : match.bowlingTeam;
+  }
+
   static String getMatchResult({required CricketMatch match}) {
     final team1 = match.team1;
     final team2 = match.team2;
@@ -249,7 +315,7 @@ class RuleEngine {
     // naming the wrong team.
     final Team battingFirst;
     final Team battingSecond;
-    if (teamThatBattedFirst(match)?.id == team2.id) {
+    if (firstInningsTeam(match)?.id == team2.id) {
       battingFirst = team2;
       battingSecond = team1;
     } else {
@@ -275,7 +341,10 @@ class RuleEngine {
 
     if (inn2Runs >= inn1Runs + 1) {
       // Chasing team won.
-      int maxWickets = match.config.playersPerTeam - 1;
+      // Last Man Standing plays on until everyone is out.
+      int maxWickets = match.config.lastManStandingEnabled
+          ? match.config.playersPerTeam
+          : match.config.playersPerTeam - 1;
       int wicketsRemaining = maxWickets - inn2Wickets;
       return '${battingSecond.name} won by $wicketsRemaining wicket${wicketsRemaining == 1 ? '' : 's'}';
     } else {
@@ -406,7 +475,9 @@ class RuleEngine {
     // so they only ever hold the second innings. And totalCatches/totalRunOuts
     // are career counters, so a veteran fielder used to win this on the
     // strength of catches taken in previous matches.
-    final balls = <Ball>[...match.innings1Balls, ...match.innings2Balls];
+    final balls = match.isSuperOver
+        ? <Ball>[...match.regularInnings1Balls, ...match.regularInnings2Balls]
+        : <Ball>[...match.innings1Balls, ...match.innings2Balls];
 
     final runs = <String, int>{};
     final faced = <String, int>{};
@@ -422,24 +493,11 @@ class RuleEngine {
     }
 
     for (final b in balls) {
-      // Batting.
-      if (!b.isWide) {
-        bump(faced, b.batsmanId, 1);
-        if (!b.isBye && !b.isLegBye) {
-          bump(runs, b.batsmanId,
-              b.isNoBall ? b.baseRuns : b.runsScored);
-        }
-      }
-
-      // Bowling.
-      if (!b.isWide && !b.isNoBall) bump(legalBalls, b.bowlerId, 1);
-      if (!b.isBye && !b.isLegBye) bump(conceded, b.bowlerId, b.runsScored);
-      if (b.isWicket &&
-          b.wicketType != WicketType.runOut &&
-          b.wicketType != WicketType.retiredHurt &&
-          b.wicketType != WicketType.retiredOut) {
-        bump(wickets, b.bowlerId, 1);
-      }
+      if (b.isFaced) bump(faced, b.batsmanId, 1);
+      bump(runs, b.batsmanId, b.batterRuns);
+      if (b.isLegal) bump(legalBalls, b.bowlerId, 1);
+      bump(conceded, b.bowlerId, b.bowlerRuns);
+      if (b.isBowlerWicket) bump(wickets, b.bowlerId, 1);
 
       // Fielding, this match only.
       if (b.isWicket) {

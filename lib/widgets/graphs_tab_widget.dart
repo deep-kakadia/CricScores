@@ -8,6 +8,8 @@ import '../models/player.dart';
 import '../models/team.dart';
 import '../engines/rule_engine.dart';
 import '../theme/app_colors.dart';
+import '../utils/match_view.dart';
+import 'match_widgets.dart';
 import 'wagon_wheel.dart';
 
 /// Graphs tab for completed (or live) match visualisations.
@@ -33,11 +35,11 @@ class GraphsTabWidget extends StatefulWidget {
 
 class _GraphsTabWidgetState extends State<GraphsTabWidget> {
   static const _subTabs = <String>[
-    'Ball Map',
-    'Wagon Wheel',
-    'Win Probability',
+    'Runs per over',
+    'Wagon wheel',
+    'Win chance',
     'Partnerships',
-    'Over Runs',
+    'Ball by ball',
   ];
 
   int _selectedTab = 0;
@@ -56,13 +58,7 @@ class _GraphsTabWidgetState extends State<GraphsTabWidget> {
         _buildSubTabBar(isDark),
         const SizedBox(height: 12),
         Expanded(
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 200),
-            child: KeyedSubtree(
-              key: ValueKey(_selectedTab),
-              child: _buildSelectedTab(isDark),
-            ),
-          ),
+          child: _buildSelectedTab(isDark),
         ),
       ],
     );
@@ -85,24 +81,6 @@ class _GraphsTabWidgetState extends State<GraphsTabWidget> {
               label: Text(_subTabs[i]),
               selected: selected,
               onSelected: (_) => setState(() => _selectedTab = i),
-              selectedColor: AppColors.primary,
-              labelStyle: TextStyle(
-                color: selected
-                    ? Colors.white
-                    : (isDark
-                        ? AppColors.textPrimaryDark
-                        : AppColors.textPrimaryLight),
-                fontWeight: FontWeight.w600,
-              ),
-              backgroundColor:
-                  isDark ? AppColors.cardDark : AppColors.cardLightElevated,
-              side: BorderSide(
-                color: selected
-                    ? AppColors.primary
-                    : (isDark
-                        ? AppColors.dividerDark
-                        : AppColors.dividerLight),
-              ),
             ),
           );
         }),
@@ -112,7 +90,7 @@ class _GraphsTabWidgetState extends State<GraphsTabWidget> {
 
   Widget _buildSelectedTab(bool isDark) {
     switch (_selectedTab) {
-      case 0:
+      case 4:
         return _BallMapTab(match: match, isDark: isDark);
       case 1:
         return _WagonWheelTab(match: match, isDark: isDark);
@@ -120,7 +98,7 @@ class _GraphsTabWidgetState extends State<GraphsTabWidget> {
         return _WinProbabilityTab(match: match, isDark: isDark);
       case 3:
         return _PartnershipsTab(match: match, isDark: isDark);
-      case 4:
+      case 0:
         return _OverRunsTab(match: match, isDark: isDark);
       default:
         return const SizedBox.shrink();
@@ -155,19 +133,8 @@ String _playerName(CricketMatch match, String? id, {String fallback = '—'}) {
 }
 
 Team _battingTeamForInnings(CricketMatch match, int innings) {
-  final firstBatting = match.battingTeam ?? match.team1;
-  final firstBowling = firstBatting.id == match.team1.id
-      ? match.team2
-      : match.team1;
-  return innings == 1 ? firstBatting : firstBowling;
-}
-
-Color _runColor(int runs) {
-  if (runs == 0) return AppColors.dotBall;
-  if (runs == 4) return AppColors.four;
-  if (runs == 6) return AppColors.six;
-  // 1, 2, 3 → light blue
-  return const Color(0xFF64B5F6);
+  final view = MatchView.regular(match);
+  return innings == 1 ? view.first.team : view.second.team;
 }
 
 // =============================================================================
@@ -190,8 +157,8 @@ class _BallMapTabState extends State<_BallMapTab> {
 
   CricketMatch get match => widget.match;
 
-  List<Ball> get _innings1Balls => match.innings1Balls;
-  List<Ball> get _innings2Balls => match.innings2Balls;
+  List<Ball> get _innings1Balls => MatchView.regular(match).first.balls;
+  List<Ball> get _innings2Balls => MatchView.regular(match).second.balls;
 
   List<Ball> get _balls => _innings == 1 ? _innings1Balls : _innings2Balls;
 
@@ -242,56 +209,22 @@ class _BallMapTabState extends State<_BallMapTab> {
     );
   }
 
-  Widget _buildInningsChips() {
-    return Row(
-      children: [
-        _innChip('1st Inn', 1),
-        const SizedBox(width: 8),
-        _innChip('2nd Inn', 2, enabled: _hasInningsTwo()),
-      ],
-    );
-  }
-
-  Widget _innChip(String label, int innings, {bool enabled = true}) {
-    final selected = _innings == innings;
-    return ChoiceChip(
-      label: Text(label),
-      selected: selected,
-      onSelected: enabled
-          ? (_) => setState(() {
-                _innings = innings;
-                _bowlerFilter = null;
-                _batterFilter = null;
-              })
-          : null,
-      selectedColor: AppColors.primary,
-      labelStyle: TextStyle(
-        color: selected
-            ? Colors.white
-            : (widget.isDark
-                ? AppColors.textPrimaryDark
-                : AppColors.textPrimaryLight),
-        fontWeight: FontWeight.w600,
-      ),
-      backgroundColor: widget.isDark
-          ? AppColors.cardDark
-          : AppColors.cardLightElevated,
-      side: BorderSide(
-        color: selected
-            ? AppColors.primary
-            : (widget.isDark
-                ? AppColors.dividerDark
-                : AppColors.dividerLight),
-      ),
-    );
-  }
+  Widget _buildInningsChips() => InningsPicker(
+        view: MatchView.regular(match),
+        showSecond: _innings == 2,
+        onChanged: (second) => setState(() {
+          _innings = second ? 2 : 1;
+          _bowlerFilter = null;
+          _batterFilter = null;
+        }),
+      );
 
   Widget _buildFilterRow(List<String> bowlerIds, List<String> batterIds) {
     return Row(
       children: [
         Expanded(
           child: _filterDropdown(
-            label: 'Bowler',
+            label: 'bowlers',
             value: _bowlerFilter,
             ids: bowlerIds,
             onChanged: (v) => setState(() => _bowlerFilter = v),
@@ -300,7 +233,7 @@ class _BallMapTabState extends State<_BallMapTab> {
         const SizedBox(width: 8),
         Expanded(
           child: _filterDropdown(
-            label: 'Batter',
+            label: 'batters',
             value: _batterFilter,
             ids: batterIds,
             onChanged: (v) => setState(() => _batterFilter = v),
@@ -332,7 +265,7 @@ class _BallMapTabState extends State<_BallMapTab> {
           isExpanded: true,
           value: value,
           hint: Text(
-            '$label: All',
+            'All $label',
             style: TextStyle(
               color: widget.isDark
                   ? AppColors.textSecondaryDark
@@ -344,9 +277,9 @@ class _BallMapTabState extends State<_BallMapTab> {
               ? AppColors.cardDark
               : AppColors.cardLight,
           items: [
-            const DropdownMenuItem<String?>(
+            DropdownMenuItem<String?>(
               value: null,
-              child: Text('All'),
+              child: Text('All $label', overflow: TextOverflow.ellipsis),
             ),
             ...ids.map((id) {
               final name = _playerName(match, id);
@@ -391,16 +324,10 @@ class _BallMapTabState extends State<_BallMapTab> {
           child: Row(
             children: [
               SizedBox(
-                width: 32,
+                width: 54,
                 child: Text(
-                  '$overNum:',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 13,
-                    color: widget.isDark
-                        ? AppColors.textPrimaryDark
-                        : AppColors.textPrimaryLight,
-                  ),
+                  'Over ${overNum + 1}',
+                  style: Theme.of(context).textTheme.bodySmall,
                 ),
               ),
               const SizedBox(width: 8),
@@ -416,58 +343,6 @@ class _BallMapTabState extends State<_BallMapTab> {
           ),
         );
       }).toList(),
-    );
-  }
-
-  Widget _buildLegend() {
-    Widget chip(String label, Color color, {Color? text}) {
-      // Circle for single char, stadium-pill (auto-fit) for longer text — no extra padding.
-      final isShort = label.length == 1;
-      return Container(
-        constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-        padding: isShort
-            ? null
-            : const EdgeInsets.symmetric(horizontal: 8),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: color,
-          shape: isShort ? BoxShape.circle : BoxShape.rectangle,
-          borderRadius: isShort ? null : BorderRadius.circular(16),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: text ?? Colors.white,
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-      );
-    }
-
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          chip('0', AppColors.dotBall),
-          const SizedBox(width: 8),
-          chip('1', const Color(0xFF64B5F6)),
-          const SizedBox(width: 8),
-          chip('2', const Color(0xFF42A5F5)),
-          const SizedBox(width: 8),
-          chip('3', const Color(0xFF2196F3)),
-          const SizedBox(width: 8),
-          chip('4', AppColors.four),
-          const SizedBox(width: 8),
-          chip('6', AppColors.six),
-          const SizedBox(width: 8),
-          chip('W', AppColors.wicket),
-          const SizedBox(width: 8),
-          chip('Wd', AppColors.extra, text: Colors.black),
-          const SizedBox(width: 8),
-          chip('NB', AppColors.extra, text: Colors.black),
-        ],
-      ),
     );
   }
 
@@ -514,18 +389,17 @@ class _OverRow extends StatelessWidget {
         if (byNumber != 0) return byNumber;
         return a.timestamp.compareTo(b.timestamp);
       });
-    while (slots.length < 6) {
-      slots.add(null);
-    }
-
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(
-        children: slots.map((b) => _BallCell(
-              ball: b,
-              dimmed: _shouldDim(b),
-              isDark: isDark,
-            )).toList(),
+        children: [
+          for (final b in slots)
+            Padding(
+              padding: const EdgeInsets.only(right: 5),
+              child: Opacity(
+                  opacity: _shouldDim(b) ? 0.2 : 1, child: BallChip(b!)),
+            ),
+        ],
       ),
     );
   }
@@ -539,124 +413,6 @@ class _OverRow extends StatelessWidget {
       return true;
     }
     return false;
-  }
-}
-
-class _BallCell extends StatelessWidget {
-  final Ball? ball;
-  final bool dimmed;
-  final bool isDark;
-
-  const _BallCell({
-    required this.ball,
-    required this.dimmed,
-    required this.isDark,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    if (ball == null) {
-      // Empty slot — small dim circle to match style.
-      return Container(
-        width: 36,
-        height: 36,
-        margin: const EdgeInsets.only(right: 6),
-        decoration: BoxDecoration(
-          color: isDark
-              ? AppColors.cardDark.withValues(alpha: 0.4)
-              : AppColors.dividerLight.withValues(alpha: 0.5),
-          shape: BoxShape.circle,
-          border: Border.all(
-            color: isDark ? Colors.white12 : Colors.black12,
-            width: 1,
-          ),
-        ),
-      );
-    }
-
-    final b = ball!;
-    Color bg;
-    Color textColor = Colors.white;
-    String label;
-
-    if (b.isWide && b.isWicket) {
-      bg = AppColors.extra;
-      textColor = Colors.black;
-      label = 'Wd+W';
-    } else if (b.isWide && b.baseRuns > 0) {
-      bg = AppColors.extra;
-      textColor = Colors.black;
-      label = 'Wd+${b.baseRuns}';
-    } else if (b.isWide) {
-      bg = AppColors.extra;
-      textColor = Colors.black;
-      label = 'Wd';
-    } else if (b.isNoBall && b.isWicket) {
-      bg = AppColors.extra;
-      textColor = Colors.black;
-      label = 'NB+W';
-    } else if (b.isNoBall && b.baseRuns > 0) {
-      bg = AppColors.extra;
-      textColor = Colors.black;
-      label = 'NB+${b.baseRuns}';
-    } else if (b.isNoBall) {
-      bg = AppColors.extra;
-      textColor = Colors.black;
-      label = 'NB';
-    } else if (b.isWicket) {
-      bg = AppColors.wicket;
-      label = 'W';
-    } else {
-      final r = b.baseRuns;
-      bg = _runColor(r);
-      label = '$r';
-      textColor = Colors.white;
-    }
-
-    final isShort = label.length <= 1;
-    final cell = Container(
-      width: isShort ? 36 : null,
-      height: 36,
-      margin: const EdgeInsets.only(right: 6),
-      padding: isShort ? null : const EdgeInsets.symmetric(horizontal: 10),
-      decoration: BoxDecoration(
-        color: dimmed ? bg.withValues(alpha: 0.18) : bg,
-        shape: isShort ? BoxShape.circle : BoxShape.rectangle,
-        borderRadius: isShort ? null : BorderRadius.circular(18),
-        border: Border.all(
-          color: dimmed
-              ? Colors.transparent
-              : (isDark ? Colors.black26 : Colors.white24),
-          width: 1,
-        ),
-      ),
-      alignment: Alignment.center,
-      child: Text(
-        label,
-        style: TextStyle(
-          color: dimmed ? textColor.withValues(alpha: 0.4) : textColor,
-          fontWeight: FontWeight.w700,
-          fontSize: label.length > 2 ? 10 : (label.length > 1 ? 11 : 13),
-        ),
-      ),
-    );
-
-    return Tooltip(
-      message: _tooltip(b),
-      child: cell,
-    );
-  }
-
-  String _tooltip(Ball b) {
-    final parts = <String>[];
-    parts.add('Over ${b.overNumber}.${b.ballNumber}');
-    if (b.isWicket) parts.add('Wicket');
-    if (b.isWide) parts.add('Wide');
-    if (b.isNoBall) parts.add('No-ball');
-    if (b.isLegBye) parts.add('Leg-bye');
-    if (b.isBye) parts.add('Bye');
-    parts.add('${b.runsScored} run${b.runsScored == 1 ? '' : 's'}');
-    return parts.join(' • ');
   }
 }
 
@@ -674,9 +430,10 @@ class _WinProbabilityTab extends StatelessWidget {
     final totalBalls = match.config.totalOvers * 6;
     final wicketsAvailable = match.config.playersPerTeam - 1;
 
-    final innings1 = match.innings1Balls;
-    final innings2 = match.innings2Balls;
-    final target = match.innings1Runs + 1;
+    final view = MatchView.regular(match);
+    final innings1 = view.first.balls;
+    final innings2 = view.second.balls;
+    final target = view.first.runs + 1;
 
     if (innings1.isEmpty && innings2.isEmpty) {
       return _emptyCard(
@@ -737,9 +494,8 @@ class _WinProbabilityTab extends StatelessWidget {
     }
 
     // Determine who is team1 vs team2 colour-wise.
-    final battingFirst = match.battingTeam ?? match.team1;
-    final battingSecond =
-        battingFirst.id == match.team1.id ? match.team2 : match.team1;
+    final battingFirst = view.first.team;
+    final battingSecond = view.second.team;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -747,7 +503,7 @@ class _WinProbabilityTab extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Win Probability',
+            'Chance of winning (%)',
             style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w700,
@@ -777,8 +533,8 @@ class _WinProbabilityTab extends StatelessWidget {
                 painter: _WinProbPainter(
                   team1Series: team1Series,
                   team2Series: team2Series,
-                  team1Color: AppColors.wicket,
-                  team2Color: isDark ? Colors.white : Colors.black87,
+                  team1Color: AppColors.primary,
+                  team2Color: AppColors.extra,
                   gridColor: isDark
                       ? AppColors.dividerDark
                       : AppColors.dividerLight,
@@ -801,8 +557,8 @@ class _WinProbabilityTab extends StatelessWidget {
       spacing: 16,
       runSpacing: 8,
       children: [
-        _legendItem(team1.name, AppColors.wicket),
-        _legendItem(team2.name, isDark ? Colors.white : Colors.black87),
+        _legendItem(team1.name, AppColors.primary),
+        _legendItem(team2.name, AppColors.extra),
       ],
     );
   }
@@ -930,7 +686,8 @@ class _WinProbPainter extends CustomPainter {
       final pct = (100 - i * 25).toString();
       tp.text = TextSpan(
         text: pct,
-        style: TextStyle(color: textColor, fontSize: 10),
+        style: TextStyle(
+            fontFamily: 'Roboto', color: textColor, fontSize: 11),
       );
       tp.layout();
       tp.paint(canvas, Offset(chartRect.left - tp.width - 4, y - 6));
@@ -958,7 +715,8 @@ class _WinProbPainter extends CustomPainter {
       final overLabel = (frac * maxX * totalOvers).round().toString();
       tp.text = TextSpan(
         text: overLabel,
-        style: TextStyle(color: textColor, fontSize: 10),
+        style: TextStyle(
+            fontFamily: 'Roboto', color: textColor, fontSize: 11),
       );
       tp.layout();
       tp.paint(
@@ -1020,12 +778,13 @@ class _PartnershipsTabState extends State<_PartnershipsTab> {
 
   CricketMatch get match => widget.match;
 
-  bool _hasInningsTwo() => match.innings2Balls.isNotEmpty;
+  bool _hasInningsTwo() => MatchView.regular(match).second.balls.isNotEmpty;
 
   @override
   Widget build(BuildContext context) {
     if (_innings == 2 && !_hasInningsTwo()) _innings = 1;
-    final balls = _innings == 1 ? match.innings1Balls : match.innings2Balls;
+    final view = MatchView.regular(match);
+    final balls = _innings == 1 ? view.first.balls : view.second.balls;
     final partnerships = _computePartnerships(balls);
 
     return SingleChildScrollView(
@@ -1033,12 +792,11 @@ class _PartnershipsTabState extends State<_PartnershipsTab> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              _innChip('1st Inn', 1),
-              const SizedBox(width: 8),
-              _innChip('2nd Inn', 2, enabled: _hasInningsTwo()),
-            ],
+          InningsPicker(
+            view: MatchView.regular(match),
+            showSecond: _innings == 2,
+            onChanged: (second) =>
+                setState(() => _innings = second ? 2 : 1),
           ),
           const SizedBox(height: 16),
           if (partnerships.isEmpty)
@@ -1064,34 +822,6 @@ class _PartnershipsTabState extends State<_PartnershipsTab> {
                 )),
           const SizedBox(height: 24),
         ],
-      ),
-    );
-  }
-
-  Widget _innChip(String label, int innings, {bool enabled = true}) {
-    final selected = _innings == innings;
-    return ChoiceChip(
-      label: Text(label),
-      selected: selected,
-      onSelected: enabled ? (_) => setState(() => _innings = innings) : null,
-      selectedColor: AppColors.primary,
-      labelStyle: TextStyle(
-        color: selected
-            ? Colors.white
-            : (widget.isDark
-                ? AppColors.textPrimaryDark
-                : AppColors.textPrimaryLight),
-        fontWeight: FontWeight.w600,
-      ),
-      backgroundColor: widget.isDark
-          ? AppColors.cardDark
-          : AppColors.cardLightElevated,
-      side: BorderSide(
-        color: selected
-            ? AppColors.primary
-            : (widget.isDark
-                ? AppColors.dividerDark
-                : AppColors.dividerLight),
       ),
     );
   }
@@ -1124,19 +854,15 @@ List<Map<String, dynamic>> _computePartnerships(List<Ball> inningsBalls) {
       bat2Id ??= ball.batsmanId;
     }
 
-    if (!ball.isWide && !ball.isNoBall) totalBalls++;
+    if (ball.isFaced) totalBalls++;
     totalRuns += ball.runsScored;
 
     if (ball.batsmanId == bat1Id) {
       if (!ball.isWide) p1Balls++;
-      if (!ball.isLegBye && !ball.isBye && !ball.isWide) {
-        p1Runs += ball.runsScored;
-      }
+      p1Runs += ball.batterRuns;
     } else if (ball.batsmanId == bat2Id) {
       if (!ball.isWide) p2Balls++;
-      if (!ball.isLegBye && !ball.isBye && !ball.isWide) {
-        p2Runs += ball.runsScored;
-      }
+      p2Runs += ball.batterRuns;
     }
 
     if (ball.isWicket) {
@@ -1217,22 +943,8 @@ class _PartnershipCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: AppColors.primary.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: Text(
-                  '#${index + 1} Wkt',
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.primary,
-                  ),
-                ),
-              ),
+              Text('Wicket ${index + 1}',
+                  style: Theme.of(context).textTheme.bodySmall),
               const Spacer(),
               Text(
                 '$totalRuns ($totalBalls)',
@@ -1312,12 +1024,12 @@ class _PartnershipCard extends StatelessWidget {
                 children: [
                   Expanded(
                     flex: (p1Frac * 1000).round().clamp(0, 1000),
-                    child: Container(color: AppColors.wicket),
+                    child: Container(color: AppColors.primary),
                   ),
                   Expanded(
                     flex: (p2Frac * 1000).round().clamp(0, 1000),
                     child: Container(
-                      color: AppColors.wicket.withValues(alpha: 0.45),
+                      color: AppColors.primaryBorder,
                     ),
                   ),
                 ],
@@ -1341,8 +1053,8 @@ class _OverRunsTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final inn1Bars = _runsPerOver(match.innings1Balls);
-    final inn2Bars = _runsPerOver(match.innings2Balls);
+    final inn1Bars = _runsPerOver(MatchView.regular(match).first.balls);
+    final inn2Bars = _runsPerOver(MatchView.regular(match).second.balls);
 
     final maxRuns = [
       ...inn1Bars.map((e) => e['runs'] as int),
@@ -1353,8 +1065,8 @@ class _OverRunsTab extends StatelessWidget {
     final team1 = _battingTeamForInnings(match, 1);
     final team2 = _battingTeamForInnings(match, 2);
 
-    final team1Color = AppColors.wicket;
-    final team2Color = isDark ? Colors.white : Colors.black87;
+    final team1Color = AppColors.primary;
+    final team2Color = AppColors.extra;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -1362,7 +1074,7 @@ class _OverRunsTab extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Runs per Over',
+            'Runs per over',
             style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w700,
@@ -1405,7 +1117,7 @@ class _OverRunsTab extends StatelessWidget {
           const SizedBox(height: 16),
           if (inn1Bars.isNotEmpty) ...[
             Text(
-              '1st Innings — ${team1.name}',
+              '1st innings, ${team1.name}',
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
@@ -1425,7 +1137,7 @@ class _OverRunsTab extends StatelessWidget {
           ],
           if (inn2Bars.isNotEmpty) ...[
             Text(
-              '2nd Innings — ${team2.name}',
+              '2nd innings, ${team2.name}',
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
@@ -1597,7 +1309,8 @@ class _OverBarPainter extends CustomPainter {
       final value = ((maxRuns) * (1 - i / 3)).round();
       tp.text = TextSpan(
         text: '$value',
-        style: TextStyle(color: textColor, fontSize: 9),
+        style: TextStyle(
+            fontFamily: 'Roboto', color: textColor, fontSize: 11),
       );
       tp.layout();
       tp.paint(canvas, Offset(chart.left - tp.width - 2, y - 5));
@@ -1635,8 +1348,9 @@ class _OverBarPainter extends CustomPainter {
       final step = bars.length > 20 ? 4 : (bars.length > 10 ? 2 : 1);
       if (i == 0 || i == bars.length - 1 || i % step == 0) {
         tp.text = TextSpan(
-          text: '$over',
-          style: TextStyle(color: textColor, fontSize: 9),
+          text: '${over + 1}',
+          style: TextStyle(
+            fontFamily: 'Roboto', color: textColor, fontSize: 11),
         );
         tp.layout();
         tp.paint(
@@ -1650,7 +1364,7 @@ class _OverBarPainter extends CustomPainter {
     if (maxRuns > 0) {
       final avgY = chart.bottom - (avg / maxRuns) * chart.height;
       final dashPaint = Paint()
-        ..color = AppColors.accentDark
+        ..color = textColor
         ..strokeWidth = 1.4;
       double x = chart.left;
       while (x < chart.right) {
@@ -1664,8 +1378,9 @@ class _OverBarPainter extends CustomPainter {
       tp.text = TextSpan(
         text: 'avg ${avg.toStringAsFixed(1)}',
         style: TextStyle(
-          color: AppColors.accentDark,
-          fontSize: 9,
+          fontFamily: 'Roboto',
+          color: textColor,
+          fontSize: 11,
           fontWeight: FontWeight.w600,
         ),
       );
@@ -1745,16 +1460,16 @@ class _WagonWheelTabState extends State<_WagonWheelTab> {
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
       child: Column(
         children: [
-          SegmentedButton<int>(
-            segments: const [
-              ButtonSegment(value: 1, label: Text('1st innings')),
-              ButtonSegment(value: 2, label: Text('2nd innings')),
-            ],
-            selected: {_innings},
-            onSelectionChanged: (v) => setState(() {
-              _innings = v.first;
-              _batsmanId = null; // batters differ between innings
-            }),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: InningsPicker(
+              view: MatchView.regular(widget.match),
+              showSecond: _innings == 2,
+              onChanged: (second) => setState(() {
+                _innings = second ? 2 : 1;
+                _batsmanId = null; // batters differ between innings
+              }),
+            ),
           ),
           const SizedBox(height: 12),
           if (batters.isNotEmpty)

@@ -297,22 +297,28 @@ class TournamentProvider extends ChangeNotifier {
       final bool team1BattedFirst =
           RuleEngine.teamThatBattedFirst(match)?.id == team1.id;
 
-      final int team1Runs;
-      final int team1BallsFaced;
-      final int team2Runs;
-      final int team2BallsFaced;
-
-      if (team1BattedFirst) {
-        team1Runs = match.innings1Runs;
-        team1BallsFaced = match.innings1Overs;
-        team2Runs = match.innings2Runs;
-        team2BallsFaced = match.innings2Overs;
-      } else {
-        team1Runs = match.innings2Runs;
-        team1BallsFaced = match.innings2Overs;
-        team2Runs = match.innings1Runs;
-        team2BallsFaced = match.innings1Overs;
-      }
+      // Net run rate uses the match itself, never the super over.
+      final so = match.isSuperOver;
+      final first = (
+        runs: so ? match.regularInnings1Runs : match.innings1Runs,
+        balls: RuleEngine.ballsForNRR(
+          ballsFaced: so ? match.regularInnings1Overs : match.innings1Overs,
+          wickets: so ? match.regularInnings1Wickets : match.innings1Wickets,
+          config: match.config,
+        ),
+      );
+      final second = (
+        runs: so ? match.regularInnings2Runs : match.innings2Runs,
+        balls: RuleEngine.ballsForNRR(
+          ballsFaced: so ? match.regularInnings2Overs : match.innings2Overs,
+          wickets: so ? match.regularInnings2Wickets : match.innings2Wickets,
+          config: match.config,
+        ),
+      );
+      final team1Runs = team1BattedFirst ? first.runs : second.runs;
+      final team1BallsFaced = team1BattedFirst ? first.balls : second.balls;
+      final team2Runs = team1BattedFirst ? second.runs : first.runs;
+      final team2BallsFaced = team1BattedFirst ? second.balls : first.balls;
 
       // An abandoned match: a point each, and no NRR contribution at all.
       if (match.isNoResult) {
@@ -322,12 +328,6 @@ class TournamentProvider extends ChangeNotifier {
         team2.points += 1;
         continue;
       }
-
-      // Determine result type first.
-      final bool isTied = match.result == 'Match Tied' ||
-          (match.winnerTeamId == null &&
-              match.isMatchComplete &&
-              match.innings1Runs == match.innings2Runs);
 
       // Win/Loss/Tie — points.
       if (match.winnerTeamId == team1.id) {
@@ -339,25 +339,22 @@ class TournamentProvider extends ChangeNotifier {
         team2.points += 2;
         team1.losses += 1;
       } else {
-        // Tie — 1 point each, NRR NOT recalculated for tied matches.
+        // Tie: a point each.
         team1.ties += 1;
         team2.ties += 1;
         team1.points += 1;
         team2.points += 1;
       }
 
-      // NRR components — excluded for tied matches (NRR stays unchanged).
-      if (!isTied) {
-        team1.totalRunsScored += team1Runs;
-        team1.totalOversFaced += team1BallsFaced;
-        team1.totalRunsConceded += team2Runs;
-        team1.totalOversBowled += team2BallsFaced;
+      team1.totalRunsScored += team1Runs;
+      team1.totalOversFaced += team1BallsFaced;
+      team1.totalRunsConceded += team2Runs;
+      team1.totalOversBowled += team2BallsFaced;
 
-        team2.totalRunsScored += team2Runs;
-        team2.totalOversFaced += team2BallsFaced;
-        team2.totalRunsConceded += team1Runs;
-        team2.totalOversBowled += team1BallsFaced;
-      }
+      team2.totalRunsScored += team2Runs;
+      team2.totalOversFaced += team2BallsFaced;
+      team2.totalRunsConceded += team1Runs;
+      team2.totalOversBowled += team1BallsFaced;
     }
 
     // Calculate NRR for each team.

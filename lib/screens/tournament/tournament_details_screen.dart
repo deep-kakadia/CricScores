@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../models/ball.dart';
+import '../../engines/rule_engine.dart';
 import '../../models/match.dart';
 import '../../models/player.dart';
 import '../../models/team.dart';
@@ -76,15 +76,20 @@ class _TournamentDetailsScreenState extends State<TournamentDetailsScreen>
               onPressed: () => _completeTournament(provider),
             ),
         ],
-        bottom: TabBar(
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(kTextTabBarHeight),
+          child: Material(color: AppColors.card, child: TabBar(
           controller: _tabController,
           isScrollable: true,
+          tabAlignment: TabAlignment.start,
+          padding: const EdgeInsets.symmetric(horizontal: 4),
           tabs: const [
-            Tab(text: 'Groups & Fixtures'),
-            Tab(text: 'Points Table'),
+            Tab(text: 'Fixtures'),
+            Tab(text: 'Points table'),
             Tab(text: 'Knockouts'),
             Tab(text: 'Stats'),
           ],
+        )),
         ),
       ),
       body: Column(
@@ -155,15 +160,16 @@ class _TournamentDetailsScreenState extends State<TournamentDetailsScreen>
                   ),
                 ),
                 Text(
-                  'Groups: $groupCompleted/$groupTotal'
-                  '${knockoutTotal > 0 ? '  |  Knockouts: $knockoutCompleted/$knockoutTotal' : ''}',
+                  knockoutTotal > 0
+                      ? '$knockoutCompleted of $knockoutTotal knockout matches played'
+                      : '$groupCompleted of $groupTotal group matches played',
                   style: theme.textTheme.labelSmall,
                 ),
               ],
             ),
           ),
           Text(
-            '${tournament.teams.length} Teams | ${tournament.numberOfGroups} Group${tournament.numberOfGroups > 1 ? 's' : ''}',
+            '${tournament.teams.length} teams',
             style: theme.textTheme.bodySmall,
           ),
         ],
@@ -428,7 +434,8 @@ class _TournamentDetailsScreenState extends State<TournamentDetailsScreen>
   }
 
   String _getTeamScore(CricketMatch match, Team team) {
-    final bool battedFirst = match.battingTeam?.id == team.id;
+    final bool battedFirst =
+        RuleEngine.teamThatBattedFirst(match)?.id == team.id;
     if (battedFirst) {
       final overs = match.innings1Overs;
       return '${match.innings1Runs}/${match.innings1Wickets} '
@@ -709,7 +716,7 @@ class _TournamentDetailsScreenState extends State<TournamentDetailsScreen>
                   ? '+${team.nrr.toStringAsFixed(3)}'
                   : team.nrr.toStringAsFixed(3),
               style: style?.copyWith(
-                color: team.nrr >= 0 ? AppColors.success : AppColors.error,
+                color: AppColors.textSecondary,
                 fontWeight: FontWeight.w500,
               ),
               textAlign: TextAlign.center,
@@ -1104,14 +1111,11 @@ class _TournamentDetailsScreenState extends State<TournamentDetailsScreen>
             final stat = batStats.putIfAbsent(id, () => _TourneyBatStat(p));
             stat.balls += 1;
             (batMatches[id] ??= <String>{}).add(match.id);
-            if (!b.isLegBye && !b.isBye) {
-              final runs = b.isNoBall ? b.baseRuns : b.runsScored;
-              stat.runs += runs;
-              batPerMatch[match.id]![id] =
-                  (batPerMatch[match.id]![id] ?? 0) + runs;
-              if (b.baseRuns == 4) stat.fours += 1;
-              if (b.baseRuns == 6) stat.sixes += 1;
-            }
+            stat.runs += b.batterRuns;
+            batPerMatch[match.id]![id] =
+                (batPerMatch[match.id]![id] ?? 0) + b.batterRuns;
+            if (b.isFour) stat.fours += 1;
+            if (b.isSix) stat.sixes += 1;
           }
 
           // Bowling
@@ -1123,17 +1127,13 @@ class _TournamentDetailsScreenState extends State<TournamentDetailsScreen>
             (bowlMatches[id] ??= <String>{}).add(match.id);
             final perMatch = bowlPerMatch[match.id]!
                 .putIfAbsent(id, () => <int>[0, 0, 0]); // [wkts, runs, balls]
-            if (!b.isWide && !b.isNoBall) {
+            if (b.isLegal) {
               stat.balls += 1;
               perMatch[2] += 1;
             }
-            if (!b.isLegBye && !b.isBye) {
-              stat.runs += b.runsScored;
-              perMatch[1] += b.runsScored;
-            }
-            if (b.isWicket &&
-                b.wicketType != WicketType.runOut &&
-                b.wicketType != WicketType.retiredHurt) {
+            stat.runs += b.bowlerRuns;
+            perMatch[1] += b.bowlerRuns;
+            if (b.isBowlerWicket) {
               stat.wickets += 1;
               perMatch[0] += 1;
             }
@@ -1268,39 +1268,13 @@ class _TournamentDetailsScreenState extends State<TournamentDetailsScreen>
               // MVP Card
               if (mvpSorted.isNotEmpty)
                 Card(
-                  color: const Color(0xFF1B5E20),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14)),
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.emoji_events_rounded,
-                            color: Colors.amber, size: 40),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('MVP - Most Valuable Player',
-                                  style: theme.textTheme.labelSmall
-                                      ?.copyWith(color: Colors.white70)),
-                              const SizedBox(height: 4),
-                              Text(
-                                  mvpPlayers[mvpSorted.first.key]?.name ?? '',
-                                  style: theme.textTheme.titleMedium
-                                      ?.copyWith(
-                                          color: Colors.white,
-                                          fontWeight: FontWeight.bold)),
-                              Text(
-                                  'Score: ${mvpSorted.first.value.toStringAsFixed(0)} pts',
-                                  style: theme.textTheme.labelSmall
-                                      ?.copyWith(color: Colors.amber)),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
+                  child: ListTile(
+                    title: const Text('Most valuable player'),
+                    subtitle:
+                        Text(mvpPlayers[mvpSorted.first.key]?.name ?? ''),
+                    trailing: Text(
+                        '${mvpSorted.first.value.toStringAsFixed(0)} pts',
+                        style: theme.textTheme.titleSmall),
                   ),
                 ),
               const SizedBox(height: 12),
@@ -1312,64 +1286,64 @@ class _TournamentDetailsScreenState extends State<TournamentDetailsScreen>
                     Expanded(
                         child: _buildAwardCard(
                             context,
-                            'Best Batsman',
+                            'Best batter',
                             topRunScorers.first.player.name,
                             '${topRunScorers.first.runs} runs',
                             Icons.sports_cricket_rounded,
-                            AppColors.four)),
+                            AppColors.primary)),
                   const SizedBox(width: 8),
                   if (topWicketTakers.isNotEmpty)
                     Expanded(
                         child: _buildAwardCard(
                             context,
-                            'Best Bowler',
+                            'Best bowler',
                             topWicketTakers.first.player.name,
                             '${topWicketTakers.first.wickets} wkts',
                             Icons.sports_rounded,
-                            AppColors.wicket)),
+                            AppColors.primary)),
                   const SizedBox(width: 8),
                   if (topFielders.isNotEmpty)
                     Expanded(
                         child: _buildAwardCard(
                             context,
-                            'Best Fielder',
+                            'Best fielder',
                             topFielders.first.player.name,
                             '${topFielders.first.catches}c ${topFielders.first.runOuts}ro',
                             Icons.catching_pokemon_rounded,
-                            AppColors.success)),
+                            AppColors.primary)),
                 ],
               ),
               const SizedBox(height: 16),
 
               _buildStatsLeaderboard(
                 context: context,
-                title: 'Top 10 Batsmen',
+                title: 'Top 10 batters',
                 icon: Icons.sports_cricket_rounded,
-                iconColor: AppColors.four,
+                iconColor: AppColors.primary,
                 entries: batEntries,
               ),
               const SizedBox(height: 12),
               _buildStatsLeaderboard(
                 context: context,
-                title: 'Top 10 Bowlers',
+                title: 'Top 10 bowlers',
                 icon: Icons.sports_rounded,
-                iconColor: AppColors.wicket,
+                iconColor: AppColors.primary,
                 entries: bowlEntries,
               ),
               const SizedBox(height: 12),
               _buildStatsLeaderboard(
                 context: context,
-                title: 'Top 10 Fielders',
+                title: 'Top 10 fielders',
                 icon: Icons.catching_pokemon_rounded,
-                iconColor: AppColors.success,
+                iconColor: AppColors.primary,
                 entries: fieldEntries,
               ),
               const SizedBox(height: 12),
               _buildStatsLeaderboard(
                 context: context,
-                title: 'Top 10 MVP',
+                title: 'Top 10 most valuable',
                 icon: Icons.emoji_events_rounded,
-                iconColor: Colors.amber,
+                iconColor: AppColors.primary,
                 entries: mvpEntries,
               ),
               const SizedBox(height: 16),
@@ -1410,7 +1384,6 @@ class _TournamentDetailsScreenState extends State<TournamentDetailsScreen>
     required List<Map<String, dynamic>> entries,
   }) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
     return Card(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       child: Padding(
@@ -1430,10 +1403,10 @@ class _TournamentDetailsScreenState extends State<TournamentDetailsScreen>
             ),
             const Divider(height: 16),
             if (entries.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 8),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
                 child: Text('No data yet',
-                    style: TextStyle(fontSize: 12, color: Colors.grey)),
+                    style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
               )
             else
               ...List.generate(entries.length, (i) {
@@ -1441,7 +1414,6 @@ class _TournamentDetailsScreenState extends State<TournamentDetailsScreen>
                 final name = (e['name'] as String?) ?? 'Unknown';
                 final value = (e['value'] as String?) ?? '';
                 final subtitle = (e['subtitle'] as String?) ?? '';
-                final color = _avatarColorForName(name);
                 return Padding(
                   padding: const EdgeInsets.symmetric(vertical: 4),
                   child: Row(
@@ -1452,24 +1424,9 @@ class _TournamentDetailsScreenState extends State<TournamentDetailsScreen>
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.bold,
-                              color: isDark
-                                  ? Colors.white54
-                                  : Colors.black45,
+                              color: AppColors.textSecondary,
                             )),
                       ),
-                      CircleAvatar(
-                        radius: 14,
-                        backgroundColor: color,
-                        child: Text(
-                          name.isNotEmpty ? name[0].toUpperCase() : '?',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1482,9 +1439,7 @@ class _TournamentDetailsScreenState extends State<TournamentDetailsScreen>
                               Text(subtitle,
                                   style: TextStyle(
                                     fontSize: 11,
-                                    color: isDark
-                                        ? Colors.white54
-                                        : Colors.black45,
+                                    color: AppColors.textSecondary,
                                   )),
                           ],
                         ),
@@ -1505,27 +1460,9 @@ class _TournamentDetailsScreenState extends State<TournamentDetailsScreen>
     );
   }
 
-  Color _avatarColorForName(String name) {
-    if (name.isEmpty) return AppColors.primary;
-    const palette = <Color>[
-      Color(0xFF1976D2),
-      Color(0xFF388E3C),
-      Color(0xFFD32F2F),
-      Color(0xFF7B1FA2),
-      Color(0xFFF57C00),
-      Color(0xFF0097A7),
-      Color(0xFFC2185B),
-      Color(0xFF512DA8),
-      Color(0xFF455A64),
-      Color(0xFF00796B),
-    ];
-    return palette[name.hashCode.abs() % palette.length];
-  }
-
   Widget _buildAwardCard(BuildContext context, String title, String playerName,
       String stat, IconData icon, Color color) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
     return Card(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       child: Padding(
@@ -1535,7 +1472,7 @@ class _TournamentDetailsScreenState extends State<TournamentDetailsScreen>
             Icon(icon, color: color, size: 22),
             const SizedBox(height: 6),
             Text(title, style: theme.textTheme.labelSmall?.copyWith(
-                color: isDark ? Colors.white54 : Colors.black54),
+                color: AppColors.textSecondary),
                 textAlign: TextAlign.center),
             const SizedBox(height: 4),
             Text(playerName, style: theme.textTheme.bodySmall?.copyWith(

@@ -69,7 +69,16 @@ class AuthProvider extends ChangeNotifier {
     // supabase_flutter has already rehydrated the session from disk by the
     // time Supabase.initialize() completes, so this does not hit the network
     // and works with no connection.
-    final session = _service.currentSession;
+    final Session? session;
+    try {
+      session = _service.currentSession;
+    } catch (e) {
+      // Start-up could not reach the account service. Offline scoring still
+      // has to work, so carry on without an account.
+      debugPrint('Accounts unavailable: $e');
+      _set(AuthStatus.localOnly);
+      return;
+    }
     if (session != null) {
       _user = AppUser(
         id: session.user.id,

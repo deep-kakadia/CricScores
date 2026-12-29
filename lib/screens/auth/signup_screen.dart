@@ -114,10 +114,10 @@ class _SignUpScreenState extends State<SignUpScreen> {
       );
     }
     if (_usernameAvailable == true) {
-      return const Icon(Icons.check_circle_rounded, color: AppColors.success);
+      return Icon(Icons.check_circle_rounded, color: AppColors.success);
     }
     if (_usernameAvailable == false) {
-      return const Icon(Icons.cancel_rounded, color: AppColors.wicket);
+      return Icon(Icons.cancel_rounded, color: AppColors.wicket);
     }
     return null;
   }
@@ -237,7 +237,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(Icons.info_outline_rounded,
+                    Icon(Icons.info_outline_rounded,
                         size: 18, color: AppColors.warning),
                     const SizedBox(width: 10),
                     Expanded(

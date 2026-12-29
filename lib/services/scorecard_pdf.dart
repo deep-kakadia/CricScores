@@ -299,19 +299,14 @@ class ScorecardPdf {
 
     for (final b in balls) {
       if (!order.contains(b.batsmanId)) order.add(b.batsmanId);
-      if (b.isWide) continue;
-
-      faced[b.batsmanId] = (faced[b.batsmanId] ?? 0) + 1;
-      if (!b.isBye && !b.isLegBye) {
-        // On a no-ball only the runs off the bat belong to the batter; the
-        // penalty run is an extra.
-        runs[b.batsmanId] =
-            (runs[b.batsmanId] ?? 0) + (b.isNoBall ? b.baseRuns : b.runsScored);
-        if (b.baseRuns == 4) fours[b.batsmanId] = (fours[b.batsmanId] ?? 0) + 1;
-        if (b.baseRuns == 6) sixes[b.batsmanId] = (sixes[b.batsmanId] ?? 0) + 1;
-      }
+      if (b.isFaced) faced[b.batsmanId] = (faced[b.batsmanId] ?? 0) + 1;
+      runs[b.batsmanId] = (runs[b.batsmanId] ?? 0) + b.batterRuns;
+      if (b.isFour) fours[b.batsmanId] = (fours[b.batsmanId] ?? 0) + 1;
+      if (b.isSix) sixes[b.batsmanId] = (sixes[b.batsmanId] ?? 0) + 1;
       if (b.isWicket) {
         final out = b.outBatsmanId ?? b.batsmanId;
+        // Run out without facing a ball still has to appear on the card.
+        if (!order.contains(out)) order.add(out);
         dismissal[out] = _dismissalText(b, team);
       }
     }
@@ -373,17 +368,9 @@ class ScorecardPdf {
 
     for (final b in balls) {
       if (!order.contains(b.bowlerId)) order.add(b.bowlerId);
-      if (!b.isWide && !b.isNoBall) {
-        legal[b.bowlerId] = (legal[b.bowlerId] ?? 0) + 1;
-      }
-      // Byes and leg-byes are not charged to the bowler.
-      if (!b.isBye && !b.isLegBye) {
-        conceded[b.bowlerId] = (conceded[b.bowlerId] ?? 0) + b.runsScored;
-      }
-      if (b.isWicket &&
-          b.wicketType != WicketType.runOut &&
-          b.wicketType != WicketType.retiredHurt &&
-          b.wicketType != WicketType.retiredOut) {
+      if (b.isLegal) legal[b.bowlerId] = (legal[b.bowlerId] ?? 0) + 1;
+      conceded[b.bowlerId] = (conceded[b.bowlerId] ?? 0) + b.bowlerRuns;
+      if (b.isBowlerWicket) {
         wickets[b.bowlerId] = (wickets[b.bowlerId] ?? 0) + 1;
       }
     }
@@ -413,10 +400,10 @@ class ScorecardPdf {
   static String _extras(List<Ball> balls) {
     var wides = 0, noBalls = 0, byes = 0, legByes = 0;
     for (final b in balls) {
-      if (b.isWide) wides += b.runsScored;
-      if (b.isNoBall) noBalls += 1;
-      if (b.isBye) byes += b.runsScored;
-      if (b.isLegBye) legByes += b.runsScored;
+      wides += b.wideRuns;
+      noBalls += b.noBallPenalty;
+      byes += b.byeRuns;
+      legByes += b.legByeRuns;
     }
     final total = wides + noBalls + byes + legByes;
     return '$total  (wd $wides, nb $noBalls, b $byes, lb $legByes)';

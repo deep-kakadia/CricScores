@@ -297,7 +297,7 @@ class _PointsTableScreenState extends State<PointsTableScreen> {
                     ? '+${team.nrr.toStringAsFixed(3)}'
                     : team.nrr.toStringAsFixed(3),
                 style: style?.copyWith(
-                  color: team.nrr >= 0 ? AppColors.success : AppColors.error,
+                  color: AppColors.textSecondary,
                   fontWeight: FontWeight.w600,
                 ),
                 textAlign: TextAlign.center,

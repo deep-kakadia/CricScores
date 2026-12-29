@@ -343,6 +343,9 @@ class CricketMatch {
     );
   }
 
+  /// False for a tournament fixture whose toss has not happened yet.
+  bool get hasStarted => tossWonByTeamId != null || innings1Balls.isNotEmpty;
+
   Map<String, dynamic> toMap() {
     return {
       'id': id,

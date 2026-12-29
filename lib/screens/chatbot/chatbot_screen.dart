@@ -1811,48 +1811,7 @@ Last Match Result: ${matches.first['result'] ?? 'Unknown'}''')];
   // -------------------------------------------------------------------------
 
   PreferredSizeWidget _buildAppBar(bool isDark) {
-    return AppBar(
-      backgroundColor: AppColors.primaryDark,
-      elevation: 0,
-      leading: IconButton(
-        icon: const Icon(Icons.arrow_back_ios_new, color: Colors.white, size: 20),
-        onPressed: () => Navigator.of(context).pop(),
-      ),
-      title: Row(
-        children: [
-          Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              color: AppColors.accent,
-              borderRadius: BorderRadius.circular(18),
-            ),
-            child: const Icon(Icons.smart_toy_rounded, color: AppColors.primaryDark, size: 20),
-          ),
-          const SizedBox(width: 12),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'CricScores Assistant',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              Text(
-                'Online - Ask me anything!',
-                style: TextStyle(
-                  color: Colors.white.withOpacity(0.7),
-                  fontSize: 12,
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
+    return AppBar(title: const Text('Ask about your stats'));
   }
 
   // -------------------------------------------------------------------------
@@ -1880,39 +1839,11 @@ Last Match Result: ${matches.first['result'] ?? 'Unknown'}''')];
         mainAxisAlignment: isBot ? MainAxisAlignment.start : MainAxisAlignment.end,
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          if (isBot) _buildBotAvatar(),
-          if (isBot) const SizedBox(width: 8),
           Flexible(
             child: _buildBubble(message, isDark, isBot),
           ),
-          if (!isBot) const SizedBox(width: 8),
-          if (!isBot) _buildUserAvatar(),
         ],
       ),
-    );
-  }
-
-  Widget _buildBotAvatar() {
-    return Container(
-      width: 32,
-      height: 32,
-      decoration: BoxDecoration(
-        color: AppColors.accent,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: const Icon(Icons.smart_toy_rounded, color: AppColors.primaryDark, size: 18),
-    );
-  }
-
-  Widget _buildUserAvatar() {
-    return Container(
-      width: 32,
-      height: 32,
-      decoration: BoxDecoration(
-        color: AppColors.primaryLight,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: const Icon(Icons.person, color: Colors.white, size: 18),
     );
   }
 
@@ -2007,7 +1938,7 @@ Last Match Result: ${matches.first['result'] ?? 'Unknown'}''')];
                   child: Center(
                     child: Text(
                       (data['name'] as String).substring(0, 1).toUpperCase(),
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: AppColors.primaryDark,
                         fontWeight: FontWeight.bold,
                         fontSize: 18,
@@ -2183,7 +2114,7 @@ Last Match Result: ${matches.first['result'] ?? 'Unknown'}''')];
                     color: AppColors.accent,
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: const Text(
+                  child: Text(
                     'VS',
                     style: TextStyle(color: AppColors.primaryDark, fontWeight: FontWeight.bold, fontSize: 12),
                   ),
@@ -2440,7 +2371,6 @@ Last Match Result: ${matches.first['result'] ?? 'Unknown'}''')];
   Widget _buildMatchSummaryCard(Map<String, dynamic> data, bool isDark) {
     final cardBg = isDark ? AppColors.cardDark : AppColors.cardLight;
     final textPrimary = isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight;
-    final textSecondary = isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight;
 
     return Container(
       constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.85),
@@ -2460,7 +2390,7 @@ Last Match Result: ${matches.first['result'] ?? 'Unknown'}''')];
               color: AppColors.primaryDark,
               borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
             ),
-            child: const Row(
+            child: Row(
               children: [
                 Icon(Icons.sports_cricket, color: AppColors.accent, size: 20),
                 SizedBox(width: 10),

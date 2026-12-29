@@ -580,6 +580,8 @@ class DatabaseHelper {
       for (final player in team.squad) {
         await txn.insert('players', _playerToRow(player),
             conflictAlgorithm: ConflictAlgorithm.ignore);
+        await txn.update('players', {'name': player.name},
+            where: 'id = ?', whereArgs: [player.id]);
         await txn.insert(
           'team_players',
           {'teamId': team.id, 'playerId': player.id, 'role': 'squad'},
@@ -1546,6 +1548,21 @@ class DatabaseHelper {
   // Career stats (aggregated from ball-by-ball data)
   // ---------------------------------------------------------------------------
 
+  // The same rules as Ball.batterRuns / bowlerRuns / isBowlerWicket, for
+  // totals worked out in the database. Super overs do not count towards
+  // career figures, as in international records.
+  static const batterRunsSql =
+      'CASE WHEN isWide = 1 OR isBye = 1 OR isLegBye = 1 THEN 0 '
+      'WHEN isNoBall = 1 AND runsScored > 0 THEN runsScored - 1 '
+      'ELSE runsScored END';
+  static const bowlerRunsSql =
+      'CASE WHEN isBye = 1 OR isLegBye = 1 THEN '
+      '(CASE WHEN isNoBall = 1 AND runsScored > 0 THEN 1 ELSE 0 END) '
+      'ELSE runsScored END';
+  static final _bowlerWicketSql = 'isWicket = 1 AND wicketType NOT IN '
+      '(${WicketType.runOut.index}, ${WicketType.retiredHurt.index}, '
+      '${WicketType.retiredOut.index})';
+
   /// Aggregates batting stats for a player across all matches from ball data.
   Future<Map<String, dynamic>> getPlayerBattingStats(String playerId) async {
     final db = await database;
@@ -1555,26 +1572,27 @@ class DatabaseHelper {
       SELECT
         COUNT(DISTINCT matchId) as matchesBatted,
         SUM(CASE WHEN isWide = 0 THEN 1 ELSE 0 END) as ballsFaced,
-        SUM(CASE WHEN isLegBye = 0 AND isBye = 0 THEN runsScored ELSE 0 END) as totalRuns,
+        SUM($batterRunsSql) as totalRuns,
         SUM(CASE WHEN baseRuns = 4 AND isLegBye = 0 AND isBye = 0 THEN 1 ELSE 0 END) as fours,
         SUM(CASE WHEN baseRuns = 6 AND isLegBye = 0 AND isBye = 0 THEN 1 ELSE 0 END) as sixes
       FROM balls
-      WHERE batsmanId = ? AND isWide = 0
+      WHERE batsmanId = ? AND isWide = 0 AND superOverNumber = 0
     ''', [playerId]);
 
     // Dismissals count
     final dismissalRows = await db.rawQuery('''
       SELECT COUNT(*) as timesOut
       FROM balls
-      WHERE outBatsmanId = ? AND isWicket = 1
+      WHERE outBatsmanId = ? AND isWicket = 1 AND superOverNumber = 0
+        AND wicketType != ${WicketType.retiredHurt.index}
     ''', [playerId]);
 
     // Per-innings scores for highest score, 50s, 100s
     final inningsScores = await db.rawQuery('''
       SELECT matchId, innings,
-        SUM(CASE WHEN isLegBye = 0 AND isBye = 0 THEN runsScored ELSE 0 END) as inningsRuns
+        SUM($batterRunsSql) as inningsRuns
       FROM balls
-      WHERE batsmanId = ? AND isWide = 0
+      WHERE batsmanId = ? AND isWide = 0 AND superOverNumber = 0
       GROUP BY matchId, innings
       ORDER BY inningsRuns DESC
     ''', [playerId]);
@@ -1623,22 +1641,22 @@ class DatabaseHelper {
     final bowlingRows = await db.rawQuery('''
       SELECT
         COUNT(DISTINCT matchId) as matchesBowled,
-        SUM(runsScored) as totalRunsConceded,
+        SUM($bowlerRunsSql) as totalRunsConceded,
         SUM(CASE WHEN isWide = 0 AND isNoBall = 0 THEN 1 ELSE 0 END) as legalBalls,
         SUM(CASE WHEN isWide = 1 THEN 1 ELSE 0 END) as wides,
         SUM(CASE WHEN isNoBall = 1 THEN 1 ELSE 0 END) as noBalls,
-        SUM(CASE WHEN isWicket = 1 THEN 1 ELSE 0 END) as totalWickets
+        SUM(CASE WHEN $_bowlerWicketSql THEN 1 ELSE 0 END) as totalWickets
       FROM balls
-      WHERE bowlerId = ?
+      WHERE bowlerId = ? AND superOverNumber = 0
     ''', [playerId]);
 
     // Per-innings bowling figures for best bowling
     final bowlingFigures = await db.rawQuery('''
       SELECT matchId, innings,
-        SUM(CASE WHEN isWicket = 1 THEN 1 ELSE 0 END) as wickets,
-        SUM(runsScored) as runsConceded
+        SUM(CASE WHEN $_bowlerWicketSql THEN 1 ELSE 0 END) as wickets,
+        SUM($bowlerRunsSql) as runsConceded
       FROM balls
-      WHERE bowlerId = ?
+      WHERE bowlerId = ? AND superOverNumber = 0
       GROUP BY matchId, innings
       ORDER BY wickets DESC, runsConceded ASC
     ''', [playerId]);
@@ -1654,10 +1672,10 @@ class DatabaseHelper {
     final maidenRows = await db.rawQuery('''
       SELECT COUNT(*) as maidens FROM (
         SELECT matchId, innings, overNumber,
-          SUM(runsScored) as overRuns,
+          SUM($bowlerRunsSql) as overRuns,
           SUM(CASE WHEN isWide = 0 AND isNoBall = 0 THEN 1 ELSE 0 END) as legalBalls
         FROM balls
-        WHERE bowlerId = ?
+        WHERE bowlerId = ? AND superOverNumber = 0
         GROUP BY matchId, innings, overNumber
         HAVING overRuns = 0 AND legalBalls = 6
       )

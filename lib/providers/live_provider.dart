@@ -32,10 +32,12 @@ enum LiveConnection { offline, connecting, live, retrying }
 /// queue behind it, because the one thing that must not happen is the scorer
 /// being unable to record a delivery because a ground has no signal.
 class LiveProvider extends ChangeNotifier {
-  LiveProvider({LiveMatchService? service})
-      : _service = service ?? LiveMatchService();
+  LiveProvider({LiveMatchService? service, bool? available})
+      : _service = service ?? LiveMatchService(),
+        _available = available ?? AppConfig.isSupabaseConfigured;
 
   final LiveMatchService _service;
+  final bool _available;
 
   LiveRole _role = LiveRole.idle;
   LiveConnection _connection = LiveConnection.offline;
@@ -50,6 +52,8 @@ class LiveProvider extends ChangeNotifier {
   // Watching state
   String? _watchedMatchId;
   CricketMatch? _viewerMatch;
+  Timer? _refresh;
+  bool _sharingEnded = false;
   StreamSubscription<CricketMatch>? _matchSub;
   StreamSubscription<Ball>? _ballSub;
   final StreamController<Ball> _ballEvents = StreamController<Ball>.broadcast();
@@ -67,7 +71,7 @@ class LiveProvider extends ChangeNotifier {
   LiveConnection get connection => _connection;
   bool get isBroadcasting => _role == LiveRole.broadcasting;
   bool get isWatching => _role == LiveRole.watching;
-  bool get isAvailable => AppConfig.isSupabaseConfigured;
+  bool get isAvailable => _available;
 
   String? get statusMessage => _statusMessage;
   String? get errorMessage => _errorMessage;
@@ -80,6 +84,9 @@ class LiveProvider extends ChangeNotifier {
 
   /// The match being watched, rebuilt on every update from the scorer.
   CricketMatch? get viewerMatch => _viewerMatch;
+
+  /// The scorer stopped sharing. The last score stays on screen.
+  bool get sharingEnded => _sharingEnded;
 
   /// Deliveries as they happen, for celebration overlays.
   Stream<Ball> get ballEvents => _ballEvents.stream;
@@ -129,6 +136,8 @@ class LiveProvider extends ChangeNotifier {
       _statusMessage = 'Waiting for connection';
       _errorMessage = e.message;
       _enqueue(_PendingPush.state(match));
+      _startViewerPolling(match.id);
+      _scheduleRetry();
       notifyListeners();
       return false;
     }
@@ -218,26 +227,13 @@ class LiveProvider extends ChangeNotifier {
       // view until the scorer's next delivery.
       final initial = await _service.fetchMatch(matchId);
       if (initial != null) _viewerMatch = initial;
-
-      _matchSub?.cancel();
-      _matchSub = _service.watchMatch(matchId).listen(
-        (match) {
-          _viewerMatch = match;
-          _connection = LiveConnection.live;
-          _statusMessage = 'Live';
-          notifyListeners();
-        },
-        onError: (Object e) {
-          _connection = LiveConnection.retrying;
-          _statusMessage = 'Reconnecting...';
-          notifyListeners();
-        },
-      );
-
-      _ballSub?.cancel();
-      _ballSub = _service.watchBalls(matchId).listen((ball) {
-        if (!_ballEvents.isClosed) _ballEvents.add(ball);
-      });
+      _sharingEnded = false;
+      _subscribe(matchId);
+      // Instant updates can drop when the phone sleeps or changes network, so
+      // check for a newer score regularly as well.
+      _refresh?.cancel();
+      _refresh = Timer.periodic(
+          const Duration(seconds: 10), (_) => unawaited(refresh()));
 
       _role = LiveRole.watching;
       _connection = LiveConnection.live;
@@ -254,7 +250,60 @@ class LiveProvider extends ChangeNotifier {
     }
   }
 
+  void _subscribe(String matchId) {
+    _matchSub?.cancel();
+    _matchSub = _service.watchMatch(matchId).listen(
+          _showMatch,
+          onError: (Object _) => _setConnection(LiveConnection.retrying),
+        );
+    _ballSub?.cancel();
+    _ballSub = _service.watchBalls(matchId).listen((ball) {
+      if (!_ballEvents.isClosed) _ballEvents.add(ball);
+    }, onError: (Object _) {});
+  }
+
+  void _showMatch(CricketMatch match) {
+    _viewerMatch = match;
+    _sharingEnded = false;
+    _connection = LiveConnection.live;
+    _statusMessage = 'Live';
+    notifyListeners();
+  }
+
+  void _setConnection(LiveConnection c) {
+    if (_connection == c) return;
+    _connection = c;
+    _statusMessage = c == LiveConnection.live ? 'Live' : 'Reconnecting...';
+    notifyListeners();
+  }
+
+  /// Fetches the latest score, reconnecting instant updates if they dropped.
+  Future<void> refresh() async {
+    final id = _watchedMatchId;
+    if (id == null) return;
+    final wasDown = _connection != LiveConnection.live;
+    try {
+      final latest = await _service.fetchMatch(id);
+      if (id != _watchedMatchId) return; // left while waiting
+      if (latest == null) {
+        if (!_sharingEnded) {
+          _sharingEnded = true;
+          _connection = LiveConnection.offline;
+          _statusMessage = 'Sharing ended';
+          notifyListeners();
+        }
+        return;
+      }
+      if (wasDown) _subscribe(id);
+      _showMatch(latest);
+    } on LiveException {
+      _setConnection(LiveConnection.retrying);
+    }
+  }
+
   Future<void> stopWatching() async {
+    _refresh?.cancel();
+    _refresh = null;
     final id = _watchedMatchId;
     await _matchSub?.cancel();
     await _ballSub?.cancel();
@@ -263,6 +312,7 @@ class LiveProvider extends ChangeNotifier {
     if (id != null) await _service.leaveMatch(id);
 
     _watchedMatchId = null;
+    _sharingEnded = false;
     _viewerMatch = null;
     _role = LiveRole.idle;
     _connection = LiveConnection.offline;
@@ -348,6 +398,7 @@ class LiveProvider extends ChangeNotifier {
 
   @override
   void dispose() {
+    _refresh?.cancel();
     _viewerPoll?.cancel();
     _retryTimer?.cancel();
     _matchSub?.cancel();
